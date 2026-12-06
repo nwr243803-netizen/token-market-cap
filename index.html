@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.minepi.com https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://socialchain.app https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com;" />
-  <title>TokenMarketCap — Pi Ecosystem Research (v11)</title>
+  <title>TokenMarketCap — Pi Ecosystem Research</title>
   <!-- Load Tailwind CSS for responsive layout and utility styling -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Official Pi App Platform SDK (works inside Pi Browser / Pi App Studio) -->
@@ -155,53 +154,45 @@
         // alloc = allocation published | unlock = unlock schedule published
         // team = team identity known   | docs = whitepaper/docs | code = open source or review
         // =====================================================================
-        // VERIF manual overrides (true / false / null).
-        // Auto criteria still run first; these fill the gaps that can't be detected from token data alone.
-        // Official Launchpad test tokens (SLICE, IRRA) get higher transparency because Pi published
-        // participation flow, LP mechanics, and product linkage on minepi.com.
         const VERIF = {
-          // Official Launchpad test tokens — highest available transparency from Pi blogs
-          slice:      { team: true,  docs: true,  code: null },
-          irra:       { team: true,  docs: true,  code: null },
-          // Tokens with visible product / domain but limited public team disclosure
-          archimedes: { team: null,  docs: null,  code: null },
-          pet:        { team: null,  docs: null,  code: null },
-          zyn:        { team: null,  docs: null,  code: null },
-          datong:     { team: null,  docs: null,  code: null },
-          tarot:      { team: null,  docs: null,  code: null },
-          worldofpi:  { team: null,  docs: null,  code: null },
-          poc:        { team: null,  docs: null,  code: null },
-          pizzatoken: { team: null,  docs: null,  code: null },
-          // Impersonator / unofficial-name tokens — deliberately low trust
-          btc:        { team: false, docs: false, code: false },
-          usdt:       { team: false, docs: false, code: false },
-          eth:        { team: false, docs: false, code: false },
-          bnb:        { team: false, docs: false, code: false },
-          tsla:       { team: false, docs: false, code: false },
-          // Remaining experimental tokens — unknown until more public info appears
-          westerfold1:{ team: null,  docs: null,  code: null },
-          coixa:      { team: null,  docs: null,  code: null },
-          kap:        { team: null,  docs: null,  code: null },
-          pi2team:    { team: null,  docs: null,  code: null },
-          spot:       { team: null,  docs: null,  code: null },
-          awyt:       { team: null,  docs: null,  code: null },
-          cyber:      { team: null,  docs: null,  code: null },
-          lnc:        { team: null,  docs: null,  code: null },
-          piket:      { team: null,  docs: null,  code: null },
-          ipm:        { team: null,  docs: null,  code: null },
-          mapcap:     { team: null,  docs: null,  code: null },
-          gm:         { team: null,  docs: null,  code: null },
-          cpi:        { team: null,  docs: null,  code: null },
-          cp:         { team: null,  docs: null,  code: null },
-          phi:        { team: null,  docs: null,  code: null },
-          gmop:       { team: null,  docs: null,  code: null },
-          tn:         { team: null,  docs: null,  code: null },
-          pipi:       { team: null,  docs: null,  code: null },
-          bii:        { team: null,  docs: null,  code: null },
-          bnpi:       { team: null,  docs: null,  code: null },
-          ball:       { team: null,  docs: null,  code: null },
-          blastx:     { team: null,  docs: null,  code: null },
-          shrimpswap: { team: null,  docs: null,  code: null },
+          slice: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          irra: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          archimedes: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          pet: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          zyn: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          datong: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          tarot: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          worldofpi: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          btc: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          poc: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          pizzatoken: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          usdt: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          westerfold1: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          coixa: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          kap: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          pi2team: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          spot: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          awyt: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          cyber: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          lnc: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          eth: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          piket: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          ipm: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          mapcap: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          gm: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          cpi: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          bnb: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          tsla: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          cp: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          phi: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          gmop: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          tn: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          pipi: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          bii: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          bnpi: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          ball: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          blastx: { alloc: null, unlock: null, team: null, docs: null, code: null },
+          shrimpswap: { alloc: null, unlock: null, team: null, docs: null, code: null },
         };
 
         const TOKENS = [
@@ -725,27 +716,14 @@
         // =====================================================================
         const OFFICIAL_DOMAINS = ['testnet-tokens.pinet.com', 'pinet.app'];
         const KNOWN_ASSETS = ['btc', 'usdt', 'eth', 'bnb', 'tsla'];
-        function isImpersonator(tok) {
-          return KNOWN_ASSETS.indexOf(tok.id) !== -1 && OFFICIAL_DOMAINS.indexOf(tok.domain) === -1;
-        }
-        function impersonatorBanner(tok) {
-          if (!isImpersonator(tok)) return '';
-          const isAr = state.lang === 'ar';
-          return '<div class="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl p-2.5 text-[11px] leading-relaxed font-bold flex items-start gap-2">' +
-            '<span class="shrink-0">⚠️</span><span>' +
-            (isAr
-              ? ('الاسم «' + tok.symbol + '» يطابق أصلاً معروفاً، لكن النطاق («' + tok.domain + '») غير رسمي. هذا رمز اختباري ولا علاقة له بالأصل الحقيقي.')
-              : ('The name «' + tok.symbol + '» matches a known asset, but the domain («' + tok.domain + '») is unofficial. This is a test token and is unrelated to the real asset.')) +
-            '</span></div>';
-        }
         const CRITERIA = [
           { key: 'domain', w: 2, ar: 'نطاق رسمي من منظومة Pi', en: 'Official Pi ecosystem domain', auto: function (t) { return OFFICIAL_DOMAINS.indexOf(t.domain) !== -1; } },
           { key: 'name', w: 5, ar: 'الاسم لا يطابق أصلاً معروفاً على نطاق غير رسمي', en: 'Name does not match a known asset on an unofficial domain', auto: function (t) { return !(KNOWN_ASSETS.indexOf(t.id) !== -1 && OFFICIAL_DOMAINS.indexOf(t.domain) === -1); } },
           { key: 'liqdata', w: 1, ar: 'بيانات السيولة متاحة', en: 'Liquidity data available', auto: function (t) { return t.liqNum > 0; } },
           { key: 'depth', w: 2, ar: 'عمق سيولة 1M Test-Pi أو أكثر', en: 'Liquidity depth of 1M Test-Pi or more', auto: function (t) { return t.liqNum > 0 ? t.liqNum >= 1e6 : null; } },
           { key: 'launch', w: 1, ar: 'مرّ على Launchpad (التزامات مسجلة)', en: 'Went through Launchpad (commitments recorded)', auto: function (t) { return /Pioneers/.test(String(t.pioneers)); } },
-          { key: 'alloc', w: 2, ar: 'جدول التوزيع منشور من الفريق', en: 'Allocation published by the team', auto: function (t) { return (t.allocation && t.allocation.length > 0) ? true : null; } },
-          { key: 'unlock', w: 2, ar: 'جدول فك القفل منشور', en: 'Unlock schedule published', auto: function (t) { return (t.nextUnlockDate && t.nextUnlockDate !== '—' && t.unlockAmount && t.unlockAmount !== '—') ? true : null; } },
+          { key: 'alloc', w: 2, ar: 'جدول التوزيع منشور من الفريق', en: 'Allocation published by the team' },
+          { key: 'unlock', w: 2, ar: 'جدول فك القفل منشور', en: 'Unlock schedule published' },
           { key: 'team', w: 2, ar: 'هوية الفريق معروفة', en: 'Team identity is known' },
           { key: 'docs', w: 1, ar: 'ورقة بيضاء أو توثيق واضح', en: 'Whitepaper or clear documentation' },
           { key: 'code', w: 1, ar: 'كود مفتوح أو مراجعة مستقلة', en: 'Open source or independent review' }
@@ -755,13 +733,8 @@
           let net = 0, total = 0, known = 0;
           const rows = [];
           CRITERIA.forEach(function (c) {
-            // Prefer auto detection when available; fall back to manual VERIF
-            let st = null;
-            if (c.auto) {
-              const autoVal = c.auto(tok);
-              if (typeof autoVal === 'boolean') st = autoVal;
-            }
-            if (st === null && typeof v[c.key] === 'boolean') st = v[c.key];
+            let st = c.auto ? c.auto(tok) : v[c.key];
+            if (typeof st !== 'boolean') st = null;
             total += c.w;
             if (st === true) { net += c.w; known++; }
             else if (st === false) { net -= c.w; known++; }
@@ -952,6 +925,66 @@
             </div>`;
         }
 
+        // ---- Notification test (technical check only, not the final feature) ----
+        function notifLogAdd(ok, msg) { state.notifLog.push({ ok: ok, msg: msg }); }
+        function notifRunCheck() {
+          state.notifLog = [];
+          const hasN = 'Notification' in window;
+          notifLogAdd(hasN, 'Notification API');
+          notifLogAdd('serviceWorker' in navigator, 'Service Worker');
+          notifLogAdd('PushManager' in window, 'Push API');
+          notifLogAdd(!!window.isSecureContext, 'HTTPS');
+          notifLogAdd(hasN && Notification.permission === 'granted', 'permission = ' + (hasN ? Notification.permission : 'n/a'));
+          notifLogAdd(true, 'UA: ' + navigator.userAgent);
+          render();
+        }
+        function notifAsk() {
+          if (!('Notification' in window)) { notifLogAdd(false, 'مفيش Notification API'); render(); return; }
+          try {
+            new Promise(function (res) { const r = Notification.requestPermission(res); if (r && r.then) r.then(res); }).then(function (r) {
+              notifLogAdd(r === 'granted', 'نتيجة طلب الإذن: ' + r); render();
+            });
+          } catch (e) { notifLogAdd(false, 'طلب الإذن فشل: ' + (e && e.message)); render(); }
+        }
+        function notifSend() {
+          if (!('Notification' in window)) { notifLogAdd(false, 'مفيش Notification API'); render(); return; }
+          if (Notification.permission !== 'granted') { notifLogAdd(false, 'اطلب الإذن أولاً (الحالة: ' + Notification.permission + ')'); render(); return; }
+          const title = 'TokenMarketCap', opts = { body: 'إشعار تجريبي ✅', tag: 'tmc-test' };
+          const direct = function () {
+            try { new Notification(title, opts); notifLogAdd(true, 'ظهر عن طريق Notification مباشرة'); }
+            catch (e) { notifLogAdd(false, 'Notification مباشر فشل: ' + (e && e.message)); }
+            render();
+          };
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; })
+              .then(function (reg) {
+                return reg.showNotification(title, opts).then(function () {
+                  notifLogAdd(true, 'ظهر عن طريق Service Worker');
+                  if (reg.pushManager && reg.pushManager.permissionState) {
+                    return reg.pushManager.permissionState({ userVisibleOnly: true }).then(function (s) { notifLogAdd(s === 'granted', 'Push permissionState = ' + s); });
+                  }
+                });
+              })
+              .then(function () { render(); }, function (e) { notifLogAdd(false, 'Service Worker فشل: ' + (e && e.message)); direct(); });
+          } else { direct(); }
+        }
+        function renderNotifTestCard() {
+          const isAr = state.lang === 'ar';
+          return `
+            <div class="pi-card p-4 space-y-3">
+              <div>
+                <h3 class="text-sm font-extrabold text-[#1c1b1f]">🔔 ${isAr ? 'اختبار الإشعارات' : 'Notification test'}</h3>
+                <p class="text-xs text-[#88828c] mt-1 leading-relaxed">${isAr ? 'اختبار تقني لمعرفة هل Pi Browser يسمح بالإشعارات. دوس الأزرار بالترتيب (1 ثم 2 ثم 3).' : 'A technical check of whether Pi Browser allows notifications. Tap the buttons in order (1, 2, 3).'}</p>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <button id="notifCheck" type="button" class="py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-bold">1 · ${isAr ? 'فحص' : 'Check'}</button>
+                <button id="notifAsk" type="button" class="py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-bold">2 · ${isAr ? 'اطلب الإذن' : 'Ask'}</button>
+                <button id="notifSend" type="button" class="py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-bold">3 · ${isAr ? 'إشعار' : 'Send'}</button>
+              </div>
+              ${state.notifLog.length ? '<div class="space-y-1.5">' + state.notifLog.map(function (l) { return '<div class="flex gap-2 text-xs"><span>' + (l.ok ? '✅' : '❌') + '</span><span style="direction:ltr;text-align:left;word-break:break-word">' + escapeHtml(l.msg) + '</span></div>'; }).join('') + '</div>' : ''}
+            </div>`;
+        }
+
         // ---- Watchlist ----
         function renderWatchList() {
           const tx = t();
@@ -1089,22 +1122,9 @@
           try { localStorage.setItem('tmc_alerts_v1', JSON.stringify(state.alerts)); } catch (_) {}
         }
 
-        const APP_STUDIO_LOGIN_URL = 'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login';
-        let piInitPromise = null;
-
-        async function ensurePiInit() {
-          if (!piInitPromise) {
-            piInitPromise = Promise.resolve(window.Pi.init({ version: '2.0' })).catch(function (err) {
-              piInitPromise = null;
-              throw err;
-            });
-          }
-          await piInitPromise;
-        }
-
-        function onIncompletePaymentFound() {
-          /* no payments in this app */
-        }
+        // Set to true only while testing in the Pi sandbox; false for the published app.
+        const PI_SANDBOX = false;
+        let piReady = false;
 
         function loadUnlockFollows() {
           try { const a = JSON.parse(localStorage.getItem('tmc_unlock_follow_v1')); return Array.isArray(a) ? a : []; } catch (_) { return []; }
@@ -1154,7 +1174,6 @@
           selectedTokenId: null,
           openDistKey: null,
           piUser: null,
-          sessionToken: null,
           piBusy: false,
           darkMode: false,
           newAlertText: '',
@@ -1166,6 +1185,7 @@
           commStars: 0,
           commDraft: '',
           commPosts: loadCommPosts(),
+          notifLog: [],
           compareIds: [],
           showCompare: false,
           alerts: loadAlerts() || [
@@ -1186,7 +1206,7 @@
             piSignIn: 'دخول Pi',
             piConnected: 'Pi (محاكاة) ✓',
             testBadge: 'بيانات اختبارية',
-            testNote: 'جميع البيانات تجريبية (Test-Pi). مبنية على لقطات Launchpad ومحفظة Pi، ومتوافقة مع رؤية Product-first وPiRC. الإطلاق الرسمي لـ Launchpad/DEX متوقع Q1 2027. راجع دليل الرائد للمصادر الرسمية.',
+            testNote: 'جميع بيانات Launchpad والرموز المعروضة تجريبية لأغراض البحث والمتابعة تمهيداً للإطلاق الرسمي في الربع الأول من 2027 (Q1 2027).',
             tabProjects: 'المشاريع',
             tabScanner: 'فحص المشاريع',
             tabTools: 'الأدوات',
@@ -1225,7 +1245,7 @@
             sortLiq: 'الأعلى سيولة',
             sortScore: 'الأعلى تقييماً',
             sortUnlock: 'أقرب فك قفل',
-            scoreNote: 'تقييم استرشادي مبني على بيانات Launchpad + VERIF يدوي. المعايير التلقائية تُحسب من السيولة والنطاق والـ allocation، والباقي يُراجع يدوياً من المصادر العامة.',
+            scoreNote: 'تقييم استرشادي مبني على معايير معلنة، وليس تدقيقاً أو نصيحة استثمارية.',
             scanNoMatch: 'لا يوجد رمز مطابق لـ',
             delBtn: 'حذف',
             alertsLocalNote: 'التنبيهات تُحفظ على جهازك فقط للتذكير، ولا ترسل إشعارات فعلية.',
@@ -1258,7 +1278,7 @@
             piSignIn: 'Pi Sign In',
             piConnected: 'Pi (Simulated) ✓',
             testBadge: 'TESTNET / TEST DATA',
-            testNote: 'All data is experimental (Test-Pi). Built from Launchpad & Pi wallet snapshots and aligned with the official Product-first vision and PiRC. Mainnet Launchpad/DEX expected Q1 2027. See the Pioneer Guide for official sources.',
+            testNote: 'Pi Launchpad is in its testing phase and uses Test-Pi; all current launches are test tokens that will never be released on Mainnet. Prices, liquidity and Launchpad stats come from Pi screens; allocation and unlock dates are illustrative design values only, and ratings follow the published criteria.',
             tabProjects: 'Projects',
             tabScanner: 'Scan',
             tabTools: 'Tools',
@@ -1297,7 +1317,7 @@
             sortLiq: 'Top liquidity',
             sortScore: 'Top rated',
             sortUnlock: 'Next unlock',
-            scoreNote: 'Indicative rating from Launchpad data + manual VERIF. Auto criteria use liquidity, domain and allocation; the rest is curated from public sources.',
+            scoreNote: 'Indicative rating from published criteria, not an audit or investment advice.',
             scanNoMatch: 'No token matches',
             delBtn: 'Delete',
             alertsLocalNote: 'Alerts are saved on this device as reminders only; they do not send real notifications.',
@@ -1599,21 +1619,17 @@
           const tx = t();
           const isAr = state.lang === 'ar';
           const q = state.searchQuery.trim().toLowerCase();
-          const cats = ['ALL', 'Launchpad & LP', 'More LPs', 'DeFi Experimental', 'Ecosystem Token', 'OFFICIAL_LP'];
+          const cats = ['ALL', 'Launchpad & LP', 'More LPs', 'DeFi Experimental', 'Ecosystem Token'];
           const catLabels = isAr
-            ? { 'ALL': 'الكل', 'Launchpad & LP': 'Launchpad و LP', 'More LPs': 'More LPs', 'DeFi Experimental': 'DeFi تجريبي', 'Ecosystem Token': 'رموز النظام', 'OFFICIAL_LP': 'Launchpad رسمي' }
-            : { 'ALL': 'All', 'Launchpad & LP': 'Launchpad & LP', 'More LPs': 'More LPs', 'DeFi Experimental': 'DeFi Test', 'Ecosystem Token': 'Ecosystem', 'OFFICIAL_LP': 'Official Launchpad' };
+            ? { 'ALL': 'الكل', 'Launchpad & LP': 'Launchpad و LP', 'More LPs': 'More LPs', 'DeFi Experimental': 'DeFi تجريبي', 'Ecosystem Token': 'رموز النظام' }
+            : { 'ALL': 'All', 'Launchpad & LP': 'Launchpad & LP', 'More LPs': 'More LPs', 'DeFi Experimental': 'DeFi Test', 'Ecosystem Token': 'Ecosystem' };
 
           const list = TOKENS.filter(function (tok) {
-            let matchCat = true;
-            if (state.categoryFilter === 'OFFICIAL_LP') {
-              matchCat = /Pioneers/.test(String(tok.pioneers));
-            } else {
-              matchCat = state.categoryFilter === 'ALL' || tok.category === state.categoryFilter;
-            }
+            const matchCat = state.categoryFilter === 'ALL' || tok.category === state.categoryFilter;
             const matchQ = !q || tok.name.toLowerCase().includes(q) || tok.symbol.toLowerCase().includes(q) || tok.domain.toLowerCase().includes(q);
             let matchTrans = true;
             if (state.transparencyFilter !== 'ALL') matchTrans = ratingOf(tok).tier === state.transparencyFilter;
+
 
             return matchCat && matchQ && matchTrans;
           });
@@ -1705,7 +1721,6 @@
                           <div class="flex items-center gap-1.5 flex-wrap">
                             <span class="font-extrabold text-sm text-[#1c1b1f] truncate">${tok.name}</span>
                             <span class="text-xs font-bold text-[#713d92] bg-[#f4ecf9] px-2 py-0.5 rounded-lg">${tok.symbol}</span>
-                            ${isImpersonator(tok) ? '<span class="text-[10px] font-extrabold text-amber-800 bg-amber-200 px-1.5 py-0.5 rounded-md">⚠ ' + (isAr ? 'اسم مضلل' : 'Misleading name') + '</span>' : ''}
                           </div>
                           <div class="text-xs text-[#713d92] truncate mt-0.5">${tok.domain}</div>
                         </div>
@@ -1715,8 +1730,6 @@
                         <div class="text-[11px] font-bold text-emerald-600">${tok.change}</div>
                       </div>
                     </div>
-
-                    ${impersonatorBanner(tok)}
 
                     <div class="pi-line" style="margin:0"></div>
                     <div class="grid grid-cols-2 gap-2 text-xs bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl p-2.5">
@@ -1911,6 +1924,7 @@
               ${state.toolSubTab === 'alerts' ? `
                 ${renderLaunchAlertCard()}
                 ${renderUnlockAlertCard()}
+                ${renderNotifTestCard()}
               ` : ''}
             </div>
           `;
@@ -1937,53 +1951,23 @@
             <div class="space-y-3">
               <div class="px-1">
                 <h2 class="text-lg font-extrabold text-[#1c1b1f]">${t().guideTitle}</h2>
-                <div class="pi-title mt-1">${isAr ? 'مبني على رؤية Pi الرسمية وPiRC' : 'Based on official Pi vision & PiRC'}</div>
+                <div class="pi-title mt-1">${isAr ? '6 نقاط قبل أي قرار' : '6 points before any decision'}</div>
               </div>
-
-              ${card(1, isAr ? 'الرموز الاختبارية ≠ Mainnet' : 'Test tokens ≠ Mainnet',
-                isAr ? 'كل الرموز المعروضة تعمل بعملة Test-Pi داخل بيئة الاختبار. أسعارها وسيولتها أرقام تجريبية لأغراض التعليم والاختبار فقط، ولن تُطرح على Mainnet. (SLICE وIRRA أمثلة رسمية من فريق Pi).' : 'Every token shown runs on Test-Pi in the test environment. Prices and liquidity are experimental figures for education and testing only and will not go to Mainnet. (SLICE and IRRA are official examples from the Pi team).')}
-
-              ${card(2, isAr ? 'المنتج أولاً (Product-first)' : 'Product-first (official rule)',
-                isAr ? 'رؤية Pi الرسمية: المشاريع تُصدر الرموز كأداة لاكتساب المستخدمين وربطها بمنتج يعمل فعلياً (وصول، مدفوعات، مكافآت، حوكمة). الرمز بدون منتج حقيقي ليس مشروعاً وفق معايير Launchpad.' : 'Official Pi vision: projects issue tokens as tools for user acquisition and integrate them into a working product (access, payments, rewards, governance). A token without a real product is not a project under Launchpad standards.',
-                ul(isAr ? ['هل يوجد تطبيق أو موقع يعمل فعلاً؟', 'ما وظيفة الرمز داخل المنتج؟', 'هل الفريق يحدّث المنتج باستمرار؟', 'هل يمكن تجربة المنتج قبل الحجز؟'] : ['Is there a working app or site?', 'What does the token do inside the product?', 'Does the team keep updating the product?', 'Can you try the product before committing?']))}
-
-              ${card(3, isAr ? 'كيف تشارك في Launchpad (الخطوات الرسمية)' : 'How to participate in Launchpad (official steps)',
-                isAr ? 'من مدونات Pi الرسمية (SLICE وIRRA):' : 'From official Pi blogs (SLICE & IRRA):',
-                ul(isAr ? [
-                  'افتح Pi Browser وادخل تطبيق Pi Launchpad.',
-                  'راجع المشروع والمنتج المرتبط به وجرّب التطبيق إن أمكن (الـ engagement قد يعطي بونص).',
-                  'اختر مبلغ الالتزام (Commit) بـ Test-Pi. النظام يحسب تلقائياً الـ Hold (الـ stake) العادل.',
-                  'أكد العملية. الـ Pi الملتزم يذهب إلى مجمع السيولة (Liquidity Pool) وليس إلى فريق المشروع.',
-                  'تابع التخصيص والسعر الفعلي بعد الإغلاق ثم استكشف الـ LP.'
-                ] : [
-                  'Open Pi Browser and go to the Pi Launchpad app.',
-                  'Review the project and its linked product; try the app if possible (engagement may give a bonus).',
-                  'Choose a commitment amount in Test-Pi. The system automatically calculates the fair-access Hold (stake).',
-                  'Confirm. Committed Pi goes into the Liquidity Pool, not to the project team.',
-                  'Track your allocation and effective price after close, then explore the LP.'
-                ], true))}
-
-              ${card(4, isAr ? 'السيولة تذهب للـ LP وليس للفريق' : 'Liquidity goes to the LP, not the team',
-                isAr ? 'من أهم ما يميز Pi Launchpad حسب PiRC والمدونات الرسمية: كل الـ Pi الذي يلتزم به الرواد يُودع بشكل دائم في مجمع سيولة مع الرمز الجديد. الفريق لا يستلم عائدات البيع. هذا يقلل مخاطر الـ rug-pull ويبني عمقاً من البداية.' : 'A key difference of Pi Launchpad per the PiRC and official blogs: all Pi committed by Pioneers is permanently deposited into a liquidity pool with the new token. The team does not receive the sale proceeds. This reduces rug-pull risk and bootstraps depth from day one.')}
-
-              ${card(5, isAr ? 'خطوات قبل أي حجز' : 'Steps before any commitment',
-                isAr ? 'قبل الحجز مرّ على هذه الخطوات:' : 'Before committing, go through these:',
-                ul(isAr ? ['افتح تفاصيل المشروع من هنا.', 'راجع تقييم المشروع والمعايير الناقصة.', 'تأكد من وجود منتج يعمل وجدول توزيع/فك قفل.', 'قارن المبلغ الملتزم بعمق السيولة.', 'ابدأ بمبلغ صغير حتى تفهم الآلية.'] : ['Open the project details here.', 'Check the project rating and missing criteria.', 'Confirm a working product and allocation/unlock schedule.', 'Compare the committed amount with liquidity depth.', 'Start small until you understand the mechanism.'], true))}
-
-              ${card(6, isAr ? 'مؤشرات الثقة والتقييم' : 'Trust signals & rating',
-                isAr ? 'التقييم يعتمد على معايير معلنة: المطبّق يضيف نقاطاً، وغير المطبّق يخصم، وغير المتحقق صفر. تطابق الاسم مع أصل معروف (BTC/USDT/ETH...) على نطاق غير رسمي يُنزل التقييم لأدنى مستوى.' : 'The rating uses published criteria: applied adds points, not applied subtracts, not verified is zero. A name matching a known asset (BTC/USDT/ETH...) on an unofficial domain drops the rating to the lowest level.',
+              ${card(1, isAr ? 'الرموز الاختبارية مش Mainnet' : 'Test tokens are not Mainnet',
+                isAr ? 'كل الرموز المعروضة تعمل بعملة Test-Pi داخل بيئة الاختبار، ولن تُطرح على Mainnet. الأسعار والسيولة أرقام تجريبية وليست قيمة حقيقية.' : 'Every token shown runs on Test-Pi in the test environment and will not be released on Mainnet. Prices and liquidity are test figures, not real value.')}
+              ${card(2, isAr ? 'المنتج أولاً' : 'Product first',
+                isAr ? 'قبل النظر إلى السعر اسأل: هل للمشروع منتج فعلي يعمل؟ رمز بدون منتج لا يُعد مشروعاً.' : 'Before looking at price, ask: does the project have a working product? A token without a product is not a project.',
+                ul(isAr ? ['هل يوجد تطبيق أو موقع يعمل فعلاً؟', 'ما وظيفة الرمز داخل المنتج؟', 'هل الفريق يحدّث المنتج باستمرار؟'] : ['Is there an app or site that actually works?', 'What does the token do inside the product?', 'Does the team keep updating the product?']))}
+              ${card(3, isAr ? 'خطوات قبل الحجز' : 'Steps before you commit',
+                isAr ? 'قبل الحجز في Launchpad مرّ على هذه الخطوات بالترتيب:' : 'Before committing in Launchpad, go through these in order:',
+                ul(isAr ? ['افتح تفاصيل المشروع من هنا.', 'راجع تقييم المشروع والمعايير الناقصة.', 'تأكد من جدول التوزيع وفك القفل.', 'قارن المبلغ الملتزم بعمق السيولة.', 'ابدأ بمبلغ صغير حتى تفهم آلية الحجز.'] : ['Open the project details here.', 'Check the project rating and missing criteria.', 'Confirm the allocation and unlock schedule.', 'Compare the committed amount with liquidity depth.', 'Start small until you understand how committing works.'], true))}
+              ${card(4, isAr ? 'مؤشرات الثقة' : 'Trust signals',
+                isAr ? 'تقييم المشروع يعتمد على معايير معلنة: المعيار المطبّق يضيف نقاطاً، وغير المطبّق يخصم، وغير المتحقق منه صفر. الرقم بين القوسين هو وزن المعيار. وتطابق الاسم مع أصل معروف على نطاق غير رسمي يُنزل التقييم لأدنى مستوى.' : 'The project rating uses published criteria: applied adds points, not applied subtracts, not verified is zero. The number in parentheses is the criterion weight. A name matching a known asset on an unofficial domain drops the rating to the lowest level.',
                 crit)}
-
-              ${card(7, 'Q1 2027 — Mainnet',
-                isAr ? 'أعلن فريق Pi أن Launchpad وDEX وAMM سيصلون إلى Mainnet في الربع الأول من 2027. حتى ذلك الحين كل ما تراه هنا اختبار. فعّل تنبيه الإطلاق من تبويب الأدوات وتابع فك القفل.' : 'Pi announced that Launchpad, DEX and AMM will reach Mainnet in Q1 2027. Until then everything here is test data. Turn on the launch alert from the Tools tab and follow unlocks.')}
-
-              ${card(8, isAr ? 'مصادر رسمية فقط + أمان' : 'Official sources only + safety',
-                isAr ? 'البيانات هنا مستمدة من محفظة Pi وLaunchpad. المصدر الرسمي الوحيد هو minepi.com وحساب @PiCoreTeam. لا تشارك عبارة الاسترداد أو كلمة المرور أبداً، وتجاهل أي روابط أو أرقام من حسابات غير موثقة.' : 'Data here is derived from the Pi wallet and Launchpad. The only official sources are minepi.com and @PiCoreTeam. Never share your recovery phrase or password, and ignore links or numbers from unverified accounts.',
-                '<div class="mt-2 flex flex-wrap gap-2">' +
-                  '<a href="https://minepi.com/blog/pi-launchpad/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Pi Launchpad Blog</a>' +
-                  '<a href="https://minepi.com/blog/launchpad-update-flow/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Participation Flow</a>' +
-                  '<a href="https://minepi.com/blog/launchpad-liquidity-pool/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">SLICE LP Recap</a>' +
-                '</div>', true)}
+              ${card(5, 'Q1 2027',
+                isAr ? 'الإطلاق الرسمي المذكور في هذا التطبيق هو الربع الأول من 2027. حتى ذلك الوقت قد تتغير المشاريع والأسعار والمواعيد. فعّل تنبيه إطلاق Launchpad وتابع فك القفل من تبويب الأدوات.' : 'The official launch referenced in this app is Q1 2027. Until then projects, prices and dates can change. Turn on the Launchpad launch alert and follow unlocks from the Tools tab.')}
+              ${card(6, isAr ? 'مصادر رسمية فقط' : 'Official sources only',
+                isAr ? 'مصدر البيانات هنا هو Pi وLaunchpad: الأسعار والسيولة مأخوذة من محفظة Pi، وكل بياناتنا ستُربط بنظام Pi وLaunchpad مباشرةً. تجاهل أي أرقام أو روابط تصلك من حسابات غير موثّقة، ولا تشارك عبارة الاسترداد أو كلمة المرور مع أي موقع أو شخص.' : 'Data here comes from Pi and Launchpad: prices and liquidity are taken from the Pi wallet, and all our data will be linked directly to the Pi system and Launchpad. Ignore numbers or links from unverified accounts, and never share your recovery phrase or password with any site or person.')}
             </div>`;
         }
 
@@ -2011,8 +1995,6 @@
                     <button id="closeModalBtn" type="button" class="px-3 py-1.5 rounded-xl bg-[#f4ecf9] hover:bg-[#e8dbf4] text-[#5a2f76] text-xs font-extrabold">${tx.closeBtn}</button>
                   </div>
                 </div>
-
-                ${impersonatorBanner(tok)}
 
                 <div class="grid grid-cols-2 gap-2.5 text-xs">
                   <div class="bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl p-2.5">
@@ -2136,7 +2118,18 @@
         // =====================================================================
         // 5. Render & Event Binding
         // =====================================================================
+        // render() rebuilds the whole page, which used to throw the user back to the top.
+        // This wrapper remembers the page scroll and the details-sheet scroll, then restores them.
         function render() {
+          const sheetBefore = document.querySelector('.modal-sheet');
+          const sheetTop = sheetBefore ? sheetBefore.scrollTop : 0;
+          const pageY = window.pageYOffset || (document.documentElement && document.documentElement.scrollTop) || 0;
+          renderCore();
+          window.scrollTo(0, pageY);
+          const sheetAfter = document.querySelector('.modal-sheet');
+          if (sheetBefore && sheetAfter) sheetAfter.scrollTop = sheetTop;
+        }
+        function renderCore() {
           const root = document.getElementById('app');
           if (!root) return;
           const tx = t();
@@ -2147,15 +2140,15 @@
 
           root.innerHTML = `
             <header class="pi-topbar text-white sticky top-0 z-30 shadow-md">
-              <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2.5">
-                  <span class="w-8 h-8 rounded-full bg-white/15 border border-amber-300/75 flex items-center justify-center text-amber-300 font-black text-sm">π</span>
-                  <span class="text-base font-black tracking-wide text-white">${tx.brand}</span>
+              <div class="max-w-2xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-8 h-8 shrink-0 rounded-full bg-white/15 border border-amber-300/75 flex items-center justify-center text-amber-300 font-black text-sm">π</span>
+                  <span class="text-base font-black tracking-wide text-white truncate">${tx.brand}</span>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button id="darkModeBtn" type="button" class="w-9 h-9 rounded-xl text-sm font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center" title="${state.darkMode ? tx.lightMode : tx.darkMode}">${state.darkMode ? '☀' : '☾'}</button>
-                  <button id="langSwitchBtn" type="button" class="px-2.5 py-2 rounded-xl text-xs font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition">${tx.langBtn}</button>
-                  <button id="piAuthBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('@' + escapeHtml(state.piUser.username)) : tx.piSignIn}</button>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button id="darkModeBtn" type="button" class="w-8 h-8 rounded-xl text-sm font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center" title="${state.darkMode ? tx.lightMode : tx.darkMode}">${state.darkMode ? '☀' : '☾'}</button>
+                  <button id="langSwitchBtn" type="button" class="px-2 py-1.5 whitespace-nowrap rounded-xl text-xs font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition">${tx.langBtn}</button>
+                  <button id="piAuthBtn" type="button" class="px-2.5 py-1.5 whitespace-nowrap truncate max-w-[150px] rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('@' + escapeHtml(state.piUser.username)) : tx.piSignIn}</button>
                 </div>
               </div>
             </header>
@@ -2166,7 +2159,7 @@
                 <div>${tx.testNote}</div>
               </div>
 
-              ${state.toast ? `<div class="bg-[#3a2250] text-white text-xs font-bold px-4 py-2.5 rounded-2xl shadow">${escapeHtml(state.toast)}</div>` : ''}
+              ${state.toast ? `<div class="fixed inset-x-4 bottom-24 z-50 max-w-lg mx-auto text-center bg-[#3a2250] text-white text-xs font-bold px-4 py-2.5 rounded-2xl shadow-lg">${escapeHtml(state.toast)}</div>` : ''}
 
               ${state.activeTab === 'projects' ? renderProjectsView() : ''}
               ${state.activeTab === 'scanner' ? renderScannerView() : ''}
@@ -2222,12 +2215,10 @@
 
           const piAuthBtn = document.getElementById('piAuthBtn');
           if (piAuthBtn) {
-            piAuthBtn.addEventListener('click', async function () {
+            piAuthBtn.addEventListener('click', function () {
               const ar = state.lang === 'ar';
               if (state.piUser) {
                 state.piUser = null;
-                state.sessionToken = null;
-                render();
                 notify(ar ? 'تم تسجيل الخروج من التطبيق.' : 'Signed out of the app.');
                 return;
               }
@@ -2238,37 +2229,20 @@
               if (state.piBusy) return;
               state.piBusy = true;
               try {
-                await ensurePiInit();
-                const auth = await window.Pi.authenticate(['username'], onIncompletePaymentFound);
-                const accessToken = auth && auth.accessToken;
-                if (!accessToken) {
-                  throw new Error('Missing Pi accessToken');
-                }
-                const response = await fetch(APP_STUDIO_LOGIN_URL, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ accessToken: accessToken })
+                if (!piReady) { window.Pi.init({ version: '2.0', sandbox: PI_SANDBOX }); piReady = true; }
+              } catch (_) {}
+              // Only the 'username' scope is requested: this app does not take payments.
+              window.Pi.authenticate(['username'], function () { /* no payments in this app */ })
+                .then(function (auth) {
+                  state.piBusy = false;
+                  state.piUser = { username: String((auth && auth.user && auth.user.username) || ''), uid: String((auth && auth.user && auth.user.uid) || '') };
+                  render();
+                  notify(ar ? 'تم تسجيل الدخول بحساب Pi.' : 'Signed in with Pi.');
+                })
+                .catch(function () {
+                  state.piBusy = false;
+                  notify(ar ? 'لم يكتمل تسجيل الدخول.' : 'Sign-in was not completed.');
                 });
-                if (!response.ok) {
-                  throw new Error('App Studio login failed: ' + response.status);
-                }
-                const data = await response.json();
-                if (!data || !data.sessionToken || !data.user || !data.user.uid || !data.user.username) {
-                  throw new Error('Invalid App Studio login response');
-                }
-                state.sessionToken = String(data.sessionToken);
-                state.piUser = {
-                  uid: String(data.user.uid),
-                  username: String(data.user.username)
-                };
-                render();
-                notify(ar ? 'تم تسجيل الدخول بحساب Pi.' : 'Signed in with Pi.');
-              } catch (_) {
-                state.sessionToken = null;
-                notify(ar ? 'لم يكتمل تسجيل الدخول.' : 'Sign-in was not completed.');
-              } finally {
-                state.piBusy = false;
-              }
             });
           }
 
@@ -2514,6 +2488,9 @@
               saveCommPosts(); render();
             });
           });
+          const nC = document.getElementById('notifCheck'); if (nC) nC.addEventListener('click', notifRunCheck);
+          const nA = document.getElementById('notifAsk'); if (nA) nA.addEventListener('click', notifAsk);
+          const nS = document.getElementById('notifSend'); if (nS) nS.addEventListener('click', notifSend);
           const launchToggle = document.getElementById('launchAlertToggle');
           if (launchToggle) {
             launchToggle.addEventListener('click', function () {
