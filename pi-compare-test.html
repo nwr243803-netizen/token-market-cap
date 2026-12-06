@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مقارنة بيانات الشبكة بالمحفظة</title>
+<style>
+  :root { --p:#713d92; --bg:#f4f3f5; --card:#fff; --tx:#1c1b1f; --mut:#6d6773; --ok:#1a9d6b; --bad:#d23a3a; --warn:#b7791f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17121d; --card:#221a2c; --tx:#f1ecf5; --mut:#a79fb0; --ok:#35c28d; --bad:#f06a6a; --warn:#e0a63c; } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:14px; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--tx); line-height:1.55; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  p { margin:0 0 10px; color:var(--mut); font-size:13.5px; }
+  .card { background:var(--card); border-radius:16px; padding:12px; margin-bottom:10px; box-shadow:0 1px 6px rgba(0,0,0,.08); }
+  button { font:inherit; font-weight:700; border:0; border-radius:14px; padding:12px 16px; background:var(--p); color:#fff; width:100%; }
+  button.alt { background:#e9dff1; color:#5a2f76; margin-top:8px; }
+  button:disabled { opacity:.6; }
+  .head { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  .sym { font-weight:800; font-size:15px; }
+  .dom { font-size:11.5px; color:var(--mut); direction:ltr; word-break:break-all; }
+  .ln { font-size:12.5px; margin-top:5px; display:flex; justify-content:space-between; gap:8px; }
+  .ln span:first-child { color:var(--mut); }
+  .ln span:last-child { direction:ltr; text-align:left; font-weight:600; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  #sum { font-size:14px; font-weight:700; }
+  textarea { width:100%; min-height:160px; border-radius:12px; border:1.5px solid #8884; padding:10px; background:var(--bg); color:var(--tx); font-size:11.5px; direction:ltr; }
+  progress { width:100%; height:10px; }
+</style>
+</head>
+<body>
+  <h1>مقارنة بيانات الشبكة بالمحفظة</h1>
+  <p>الصفحة بتسحب بيانات كل مشروع من شبكة Testnet وتقارنها بالأرقام اللي في محفظة Pi. دوس الزرار واستنى حوالي دقيقة.</p>
+
+  <div class="card">
+    <button id="run">ابدأ المقارنة</button>
+    <button id="copy" class="alt" disabled>نسخ النتيجة</button>
+    <div style="margin-top:10px"><progress id="prog" value="0" max="1"></progress></div>
+    <div id="sum"></div>
+  </div>
+
+  <div id="list"></div>
+
+  <div class="card">
+    <div class="sym">النتيجة كنص (ابعتها لي)</div>
+    <textarea id="report" readonly placeholder="هتظهر هنا بعد المقارنة"></textarea>
+  </div>
+
+<script>
+(function () {
+  var API = 'https://api.testnet.minepi.com';
+  var TOK = [{"id": "slice", "code": "SLICE", "domain": "testnet-tokens.pinet.com", "price": "3.01 Test-Pi", "liq": "24.34M Test-Pi LP"}, {"id": "irra", "code": "IRRA", "domain": "testnet-tokens.pinet.com", "price": "2.89 Test-Pi", "liq": "21.14M Test-Pi LP"}, {"id": "archimedes", "code": "ARCH", "domain": "testnet-tokens.pinet.com", "price": "6.49 Test-Pi", "liq": "14.24M Test-Pi LP"}, {"id": "pet", "code": "PET", "domain": "pipet.me", "price": "0.2506423 Test-Pi", "liq": "8.97M Test-Pi LP"}, {"id": "zyn", "code": "ZYN", "domain": "zynmart.pages.dev", "price": "1.11 Test-Pi", "liq": "7.17M Test-Pi LP"}, {"id": "datong", "code": "DATONG", "domain": "datonglabs.com", "price": "31.43 Test-Pi", "liq": "5.98M Test-Pi LP"}, {"id": "tarot", "code": "TAROT", "domain": "defi.100pi.xyz", "price": "136.98 Test-Pi", "liq": "4.72M Test-Pi"}, {"id": "worldofpi", "code": "WPI", "domain": "defi.100pi.xyz", "price": "5.24 Test-Pi", "liq": "3.79M Test-Pi"}, {"id": "btc", "code": "BTC", "domain": "pi2team.netlify.app", "price": "87.22K Test-Pi", "liq": "3.27M Test-Pi"}, {"id": "poc", "code": "POC", "domain": "pinet.app", "price": "4.5 Test-Pi", "liq": "3.24M Test-Pi"}, {"id": "pizzatoken", "code": "PIZZA", "domain": "testnet-tokens.pinet.com", "price": "63.89 Test-Pi", "liq": "2.16M Test-Pi"}, {"id": "usdt", "code": "USDT", "domain": "pi2team.netlify.app", "price": "5.81 Test-Pi", "liq": "1.4M Test-Pi"}, {"id": "westerfold1", "code": "WST1", "domain": "defi.100pi.xyz", "price": "61.97 Test-Pi", "liq": "844.06K Test-Pi"}, {"id": "coixa", "code": "COIXA", "domain": "coixa.xyz", "price": "150.73 Test-Pi", "liq": "767.21K Test-Pi"}, {"id": "pipi", "code": "PiPi", "domain": "pinet.app", "price": "1.22 Test-Pi", "liq": "756.56K Test-Pi"}, {"id": "bii", "code": "BII", "domain": "token.bliyyan.net", "price": "10 Test-Pi", "liq": "701.27K Test-Pi"}, {"id": "bnpi", "code": "BNPI", "domain": "bnpi.app", "price": "29.36 Test-Pi", "liq": "698.5K Test-Pi"}, {"id": "ball", "code": "BALL", "domain": "testnet-tokens.pinet.com", "price": "41.16K Test-Pi", "liq": "517K Test-Pi"}, {"id": "blastx", "code": "BLASTX", "domain": "blasters.toartje.workers.dev", "price": "0.787602 Test-Pi", "liq": "452.06K Test-Pi"}, {"id": "shrimpswap", "code": "ShrimpSwap", "domain": "testnet-tokens.pinet.com", "price": "13.71K Test-Pi", "liq": "443.71K Test-Pi"}, {"id": "spot", "code": "SPOT", "domain": "testspot.painori.com", "price": "0.0486373 Test-Pi", "liq": "178.89K Test-Pi"}, {"id": "awyt", "code": "AWYT", "domain": "paihousingdev.com", "price": "0.1885649 Test-Pi", "liq": "170.37K Test-Pi"}, {"id": "cyber", "code": "CYBER", "domain": "black-ledger.allelis.workers.dev", "price": "0.0288287 Test-Pi", "liq": "131.33K Test-Pi"}, {"id": "lnc", "code": "LNC", "domain": "lncomunity.com", "price": "0.2177966 Test-Pi", "liq": "114.92K Test-Pi"}, {"id": "eth", "code": "ETH", "domain": "tokenpn.github.io", "price": "547.73 Test-Pi", "liq": "107.73K Test-Pi"}, {"id": "piket", "code": "PIKET", "domain": "token.piketplace.com", "price": "0.91 Test-Pi", "liq": "101.35K Test-Pi"}, {"id": "ipm", "code": "IPM", "domain": "ipmmarketplace.com", "price": "374.21 Test-Pi", "liq": "93.1K Test-Pi"}, {"id": "mapcap", "code": "MapCap", "domain": "mapofpi.com", "price": "0.0756147 Test-Pi", "liq": "86.92K Test-Pi"}, {"id": "gm", "code": "GM", "domain": "chototpi.site", "price": "0.0044228 Test-Pi", "liq": "52.2K Test-Pi"}, {"id": "cpi", "code": "CPI", "domain": "cpi-miner.web.app", "price": "41.71 Test-Pi", "liq": "51.53K Test-Pi"}, {"id": "bnb", "code": "BNB", "domain": "tokenpn.github.io", "price": "0.0635314 Test-Pi", "liq": "48.72K Test-Pi"}, {"id": "tsla", "code": "TSLA", "domain": "tokenpn.github.io", "price": "1.99 Test-Pi", "liq": "45.79K Test-Pi"}, {"id": "cp", "code": "CP", "domain": "token.connectpi.in", "price": "0.6621561 Test-Pi", "liq": "41.88K Test-Pi"}, {"id": "phi", "code": "phi", "domain": "phi.zanachain.com", "price": "12.79 Test-Pi", "liq": "41.67K Test-Pi"}, {"id": "gmop", "code": "GMOP", "domain": "chototpi.site", "price": "0.0003502 Test-Pi", "liq": "41.59K Test-Pi"}, {"id": "tn", "code": "TN", "domain": "mediceberg.github.io", "price": "1.04 Test-Pi", "liq": "41.59K Test-Pi"}, {"id": "kap", "code": "KAP", "domain": "kapioneer.com", "price": "≈468.4 Test-Pi", "liq": "—"}, {"id": "pi2team", "code": "PI2T", "domain": "pi2team.netlify.app", "price": "≈1.24 Test-Pi", "liq": "—"}];
+
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  function num(s) {
+    var m = /([\d][\d,]*\.?\d*)\s*([KMB])?/i.exec(String(s || ''));
+    if (!m) return NaN;
+    var v = parseFloat(m[1].replace(/,/g, ''));
+    var u = (m[2] || '').toUpperCase();
+    return u === 'K' ? v * 1e3 : u === 'M' ? v * 1e6 : u === 'B' ? v * 1e9 : v;
+  }
+  function fmt(v) {
+    if (!isFinite(v)) return '—';
+    if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+    if (v >= 1e3) return (v / 1e3).toFixed(2) + 'K';
+    return v >= 1 ? v.toFixed(2) : v.toPrecision(3);
+  }
+  function close(a, b) { return isFinite(a) && isFinite(b) && b !== 0 && Math.abs(a - b) / Math.abs(b) <= 0.05; }
+  function host(u) { try { return new URL(u).host; } catch (e) { return ''; } }
+
+  function getJson(url) {
+    var timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('TIMEOUT')); }, 15000); });
+    var req = fetch(url, { headers: { 'Accept': 'application/json' } }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+    return Promise.race([req, timeout]);
+  }
+
+  async function check(t) {
+    var o = { t: t, wPrice: num(t.price), wLiq: num(t.liq) };
+    try {
+      var a = await getJson(API + '/assets?asset_code=' + encodeURIComponent(t.code) + '&limit=200');
+      var recs = (a._embedded && a._embedded.records) || [];
+      o.candidates = recs.length;
+      var m = recs.filter(function (r) { return host(r._links && r._links.toml && r._links.toml.href) === t.domain; });
+      if (!m.length) { o.match = false; return o; }
+      var r = m[0];
+      o.match = true; o.multi = m.length; o.issuer = r.asset_issuer;
+      o.holders = r.accounts && r.accounts.authorized; o.pools = r.num_liquidity_pools;
+      o.flags = r.flags || {};
+      o.supply = parseFloat((r.balances && r.balances.authorized) || 0);
+      if (r.num_liquidity_pools > 0) {
+        var lp = await getJson(API + '/liquidity_pools?reserves=' + encodeURIComponent('native,' + r.asset_code + ':' + r.asset_issuer) + '&limit=100');
+        var pools = (lp._embedded && lp._embedded.records) || [];
+        var sumNative = 0, best = null;
+        pools.forEach(function (p) {
+          var nat = 0, tok = 0;
+          (p.reserves || []).forEach(function (x) { if (x.asset === 'native') nat = parseFloat(x.amount); else tok = parseFloat(x.amount); });
+          sumNative += nat;
+          if (!best || nat > best.nat) best = { nat: nat, tok: tok };
+        });
+        o.poolCount = pools.length; o.sumNative = sumNative;
+        o.price = best && best.tok > 0 ? best.nat / best.tok : NaN;
+      }
+    } catch (e) { o.err = (e && e.message) || String(e); }
+    return o;
+  }
+
+  function verdict(o) {
+    var priceOk = close(o.price, o.wPrice);
+    var liqNative = close(o.sumNative, o.wLiq), liq2 = close(o.sumNative * 2, o.wLiq);
+    return { priceOk: priceOk, liqNative: liqNative, liq2: liq2, liqOk: liqNative || liq2 };
+  }
+
+  function cardHtml(o) {
+    var t = o.t, h = '<div class="head"><span class="sym">' + esc(t.code) + '</span>';
+    if (o.err) { h += '<span class="bad">❌ خطأ</span></div><div class="dom">' + esc(t.domain) + '</div><div class="ln"><span>السبب</span><span>' + esc(o.err) + '</span></div>'; return h; }
+    if (!o.match) {
+      h += '<span class="warn">⚠️ ما اتلقاش</span></div><div class="dom">' + esc(t.domain) + '</div><div class="ln"><span>توكنات بنفس الكود</span><span>' + (o.candidates || 0) + '</span></div><div class="ln"><span>السبب</span><span>مفيش توكن بالكود ده على نفس الدومين</span></div>';
+      return h;
+    }
+    var v = verdict(o);
+    h += '<span class="ok">✅ اتلقى</span></div><div class="dom">' + esc(t.domain) + '</div>';
+    h += '<div class="ln"><span>الحاملين / المجمعات</span><span>' + (o.holders == null ? '—' : o.holders) + ' / ' + (o.pools || 0) + '</span></div>';
+    if (o.pools > 0) {
+      h += '<div class="ln"><span>السعر (شبكة / محفظة)</span><span class="' + (v.priceOk ? 'ok' : 'bad') + '">' + fmt(o.price) + ' / ' + fmt(o.wPrice) + ' ' + (v.priceOk ? '✅' : '❌') + '</span></div>';
+      h += '<div class="ln"><span>السيولة (شبكة / محفظة)</span><span class="' + (v.liqOk ? 'ok' : 'bad') + '">' + fmt(o.sumNative) + (v.liq2 && !v.liqNative ? ' (×2)' : '') + ' / ' + fmt(o.wLiq) + ' ' + (v.liqOk ? '✅' : '❌') + '</span></div>';
+    } else {
+      h += '<div class="ln"><span>السعر والسيولة</span><span class="warn">لا يوجد مجمع سيولة</span></div>';
+    }
+    var f = o.flags, risky = [];
+    if (f.auth_revocable) risky.push('يسترجع');
+    if (f.auth_clawback_enabled) risky.push('clawback');
+    if (f.auth_required) risky.push('يتطلب إذن');
+    h += '<div class="ln"><span>صلاحيات المُصدِر</span><span class="' + (risky.length ? 'warn' : '') + '">' + (risky.length ? risky.join(', ') : 'لا توجد صلاحيات خطرة مفعّلة') + '</span></div>';
+    return h;
+  }
+
+  async function run() {
+    var btn = document.getElementById('run');
+    btn.disabled = true; btn.textContent = 'جارٍ المقارنة...';
+    document.getElementById('list').innerHTML = '';
+    document.getElementById('sum').textContent = '';
+    var prog = document.getElementById('prog'); prog.max = TOK.length; prog.value = 0;
+    var results = new Array(TOK.length), next = 0, done = 0;
+
+    async function worker() {
+      while (next < TOK.length) {
+        var i = next++;
+        var o = await check(TOK[i]);
+        results[i] = o; done++; prog.value = done;
+        var el = document.createElement('div'); el.className = 'card'; el.innerHTML = cardHtml(o);
+        document.getElementById('list').appendChild(el);
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+
+    var n = results.length, found = 0, pOk = 0, lOk = 0, withPool = 0, errs = 0, miss = 0;
+    var lines = ['Pi compare ' + new Date().toISOString(), 'Origin: ' + location.origin, 'UA: ' + navigator.userAgent, ''];
+    results.forEach(function (o) {
+      var l = o.t.code + ' | ';
+      if (o.err) { errs++; l += 'ERR ' + o.err; }
+      else if (!o.match) { miss++; l += 'NOT FOUND (same-code assets: ' + (o.candidates || 0) + ', domain ' + o.t.domain + ')'; }
+      else {
+        found++; var v = verdict(o);
+        l += 'found holders=' + o.holders + ' pools=' + (o.pools || 0);
+        if (o.pools > 0) { withPool++; if (v.priceOk) pOk++; if (v.liqOk) lOk++; l += ' | price net=' + fmt(o.price) + ' wallet=' + fmt(o.wPrice) + (v.priceOk ? ' OK' : ' DIFF') + ' | liq net=' + fmt(o.sumNative) + ' wallet=' + fmt(o.wLiq) + (v.liqNative ? ' OK(x1)' : v.liq2 ? ' OK(x2)' : ' DIFF'); }
+        l += ' | flags=' + Object.keys(o.flags).filter(function (k) { return o.flags[k]; }).join(',');
+      }
+      lines.push(l);
+    });
+    lines.splice(3, 0, 'SUMMARY found=' + found + '/' + n + ' notfound=' + miss + ' errors=' + errs + ' priceOK=' + pOk + '/' + withPool + ' liqOK=' + lOk + '/' + withPool);
+    document.getElementById('sum').innerHTML = 'اتلقى ' + found + ' من ' + n + ' · سعر متطابق ' + pOk + '/' + withPool + ' · سيولة متطابقة ' + lOk + '/' + withPool + (errs ? ' · أخطاء ' + errs : '');
+    document.getElementById('report').value = lines.join('\n');
+    btn.disabled = false; btn.textContent = 'اعمل المقارنة تاني';
+    document.getElementById('copy').disabled = false;
+  }
+
+  document.getElementById('run').addEventListener('click', run);
+  document.getElementById('copy').addEventListener('click', function () {
+    var ta = document.getElementById('report'); ta.select();
+    try { if (navigator.clipboard) navigator.clipboard.writeText(ta.value); else document.execCommand('copy'); } catch (_) { try { document.execCommand('copy'); } catch (__) {} }
+    this.textContent = 'تم النسخ';
+  });
+})();
+</script>
+</body>
+</html>
