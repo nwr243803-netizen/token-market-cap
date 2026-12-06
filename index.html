@@ -743,6 +743,9 @@
           { key: 'liqdata', w: 1, ar: 'بيانات السيولة متاحة', en: 'Liquidity data available', auto: function (t) { return t.liqNum > 0; } },
           { key: 'depth', w: 2, ar: 'عمق سيولة 1M Test-Pi أو أكثر', en: 'Liquidity depth of 1M Test-Pi or more', auto: function (t) { return t.liqNum > 0 ? t.liqNum >= 1e6 : null; } },
           { key: 'launch', w: 1, ar: 'مرّ على Launchpad (التزامات مسجلة)', en: 'Went through Launchpad (commitments recorded)', auto: function (t) { return /Pioneers/.test(String(t.pioneers)); } },
+          { key: 'holders', w: 2, ar: 'عدد الحاملين 1,000 أو أكثر', en: '1,000+ holders', auto: function (t) { return t.liveTs ? t.holders >= 1000 : null; } },
+          { key: 'pools', w: 1, ar: 'ثلاثة مجمعات سيولة أو أكثر', en: '3+ liquidity pools', auto: function (t) { return t.liveTs ? t.livePools >= 3 : null; } },
+          { key: 'noclaw', w: 2, ar: 'المُصدِر لا يملك صلاحية الاسترجاع أو سحب الرصيد', en: 'Issuer has no revoke/clawback authority', auto: function (t) { return t.liveTs ? !(t.liveFlags && (t.liveFlags.auth_revocable || t.liveFlags.auth_clawback_enabled)) : null; } },
           { key: 'alloc', w: 2, ar: 'جدول التوزيع منشور من الفريق', en: 'Allocation published by the team', auto: function (t) { return (t.allocation && t.allocation.length > 0) ? true : null; } },
           { key: 'unlock', w: 2, ar: 'جدول فك القفل منشور', en: 'Unlock schedule published', auto: function (t) { return (t.nextUnlockDate && t.nextUnlockDate !== '—' && t.unlockAmount && t.unlockAmount !== '—') ? true : null; } },
           { key: 'team', w: 2, ar: 'هوية الفريق معروفة', en: 'Team identity is known' },
@@ -833,11 +836,12 @@
             <div class="pi-hero p-5">
               <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-bold" style="opacity:.88">${isAr ? 'مؤشر Pi · نظام الرموز' : 'Pi Index · Token Ecosystem'}</div>
-                <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg" style="background:rgba(255,255,255,.16)">Test-Pi</span>
+                <span class="flex items-center gap-1.5"><span class="text-[11px] font-bold px-2 py-0.5 rounded-lg" style="background:rgba(255,255,255,.16)">Test-Pi</span><button id="liveRefreshBtn" type="button" class="text-[11px] font-bold px-2 py-0.5 rounded-lg text-white" style="background:rgba(255,255,255,.16)">🔄 ${isAr ? 'تحديث' : 'Refresh'}</button></span>
               </div>
               <div class="mt-2 font-black leading-none" style="font-size:46px">${valTxt}</div>
               <div class="text-xs mt-2" style="opacity:.88">${isAr ? 'متوسط تغيّر الأسعار منذ الإطلاق، موزون بالسيولة' : 'Average price change since launch, liquidity-weighted'}</div>
               <div class="text-[11px] mt-1" style="opacity:.7">${isAr ? ('مبني على ' + ix.n + ' من ' + TOKENS.length + ' مشروع لديها بيانات تغيّر') : ('Based on ' + ix.n + ' of ' + TOKENS.length + ' projects with change data')}</div>
+              <div class="text-[11px] mt-2 font-bold" style="opacity:.95">${liveStatusLine()}</div>
               <div class="grid grid-cols-3 gap-2 mt-4">
                 ${stat(TOKENS.length, isAr ? 'مشروع' : 'Projects')}
                 ${stat(launchpadIds().length, isAr ? 'إطلاق Launchpad' : 'Launchpad')}
@@ -951,6 +955,89 @@
             </div>`;
         }
 
+        // ---- Notification test (technical check only, not the final feature) ----
+        function notifLogAdd(ok, msg) { state.notifLog.push({ ok: ok, msg: msg }); }
+        function notifRunCheck() {
+          state.notifLog = [];
+          const hasN = 'Notification' in window;
+          notifLogAdd(hasN, 'Notification API');
+          notifLogAdd('serviceWorker' in navigator, 'Service Worker');
+          notifLogAdd('PushManager' in window, 'Push API');
+          notifLogAdd(!!window.isSecureContext, 'HTTPS');
+          notifLogAdd(hasN && Notification.permission === 'granted', 'permission = ' + (hasN ? Notification.permission : 'n/a'));
+          render();
+        }
+        function notifAsk() {
+          if (!('Notification' in window)) { notifLogAdd(false, 'مفيش Notification API'); render(); return; }
+          try {
+            new Promise(function (res) { const r = Notification.requestPermission(res); if (r && r.then) r.then(res); }).then(function (r) {
+              notifLogAdd(r === 'granted', 'نتيجة طلب الإذن: ' + r); render();
+            });
+          } catch (e) { notifLogAdd(false, 'طلب الإذن فشل: ' + (e && e.message)); render(); }
+        }
+        function notifSend() {
+          if (!('Notification' in window)) { notifLogAdd(false, 'مفيش Notification API'); render(); return; }
+          if (Notification.permission !== 'granted') { notifLogAdd(false, 'اطلب الإذن أولاً (الحالة: ' + Notification.permission + ')'); render(); return; }
+          const title = 'TokenMarketCap', opts = { body: 'إشعار تجريبي ✅', tag: 'tmc-test' };
+          const direct = function () {
+            try { new Notification(title, opts); notifLogAdd(true, 'ظهر عن طريق Notification مباشرة'); }
+            catch (e) { notifLogAdd(false, 'Notification مباشر فشل: ' + (e && e.message)); }
+            render();
+          };
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; })
+              .then(function (reg) {
+                return reg.showNotification(title, opts).then(function () {
+                  notifLogAdd(true, 'ظهر عن طريق Service Worker');
+                  if (reg.pushManager && reg.pushManager.permissionState) {
+                    return reg.pushManager.permissionState({ userVisibleOnly: true }).then(function (s) { notifLogAdd(s === 'granted', 'Push permissionState = ' + s); });
+                  }
+                });
+              })
+              .then(function () { render(); }, function (e) { notifLogAdd(false, 'Service Worker فشل: ' + (e && e.message)); direct(); });
+          } else { direct(); }
+        }
+        function renderNotifTestCard() {
+          const isAr = state.lang === 'ar';
+          return `
+            <div class="pi-card p-4 space-y-3">
+              <div>
+                <h3 class="text-sm font-extrabold text-[#1c1b1f]">🔔 ${isAr ? 'اختبار الإشعارات' : 'Notification test'}</h3>
+                <p class="text-xs text-[#88828c] mt-1 leading-relaxed">${isAr ? 'اختبار تقني لمعرفة هل Pi Browser يسمح بالإشعارات. دوس الأزرار بالترتيب (1 ثم 2 ثم 3).' : 'A technical check of whether Pi Browser allows notifications. Tap the buttons in order (1, 2, 3).'}</p>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <button id="notifCheck" type="button" class="py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-bold">1 · ${isAr ? 'فحص' : 'Check'}</button>
+                <button id="notifAsk" type="button" class="py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-bold">2 · ${isAr ? 'اطلب الإذن' : 'Ask'}</button>
+                <button id="notifSend" type="button" class="py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-bold">3 · ${isAr ? 'إشعار' : 'Send'}</button>
+              </div>
+              ${state.notifLog.length ? '<div class="space-y-1.5">' + state.notifLog.map(function (l) { return '<div class="flex gap-2 text-xs"><span>' + (l.ok ? '✅' : '❌') + '</span><span style="direction:ltr;text-align:left;word-break:break-word">' + escapeHtml(l.msg) + '</span></div>'; }).join('') + '</div>' : ''}
+            </div>`;
+        }
+        function renderDiagCard() {
+          const isAr = state.lang === 'ar';
+          const L = state.live;
+          const total = Object.keys(LIVE_MAP).length;
+          const withLive = TOKENS.filter(function (x) { return x.liveTs; }).length;
+          const rows = [
+            [typeof window.Pi !== 'undefined', isAr ? 'Pi SDK متاح (التطبيق مفتوح داخل Pi Browser)' : 'Pi SDK available (running inside Pi Browser)'],
+            [!!state.piUser, state.piUser ? ((isAr ? 'مسجّل دخول: @' : 'Signed in: @') + state.piUser.username) : (isAr ? 'غير مسجّل دخول' : 'Not signed in')],
+            [withLive > 0, (isAr ? 'مشاريع ببيانات حية: ' : 'Projects with live data: ') + withLive + '/' + total],
+            [L.ok > 0 && L.fail === 0, (isAr ? 'آخر تحديث: نجح ' : 'Last run: ok ') + L.ok + (isAr ? ' · فشل ' : ' · failed ') + L.fail]
+          ];
+          if (L.lastErr) rows.push([false, (isAr ? 'آخر خطأ: ' : 'Last error: ') + L.lastErr]);
+          if (L.failed && L.failed.length) rows.push([false, (isAr ? 'فشل: ' : 'Failed: ') + L.failed.join(', ')]);
+          rows.push([true, 'UA: ' + String(navigator.userAgent).slice(0, 110)]);
+          return `
+            <div class="pi-card p-4 space-y-3">
+              <div>
+                <h3 class="text-sm font-extrabold text-[#1c1b1f]">🧪 ${isAr ? 'تشخيص التطبيق' : 'App diagnostics'}</h3>
+                <p class="text-xs text-[#88828c] mt-1 leading-relaxed">${isAr ? 'للتأكد إن الربط بالشبكة وتسجيل الدخول شغالين. صوّر هذا الكارت وابعته لو في مشكلة.' : 'Checks the network link and sign-in. Screenshot this card if something is wrong.'}</p>
+              </div>
+              <button id="liveRefreshBtn2" type="button" class="w-full py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-bold">🔄 ${isAr ? 'حدّث البيانات الآن' : 'Refresh data now'}</button>
+              <div class="space-y-1.5">${rows.map(function (r) { return '<div class="flex gap-2 text-xs"><span>' + (r[0] ? '✅' : '❌') + '</span><span style="direction:ltr;text-align:left;word-break:break-word">' + escapeHtml(r[1]) + '</span></div>'; }).join('')}</div>
+            </div>`;
+        }
+
         // ---- Watchlist ----
         function renderWatchList() {
           const tx = t();
@@ -1034,6 +1121,141 @@
                 </div>`;
               }).join('') : `<div class="pi-card p-6 text-center text-sm text-[#88828c]">${isAr ? 'لا توجد تعليقات بعد. كن أول من يكتب.' : 'No comments yet. Be the first.'}</div>`}
             </div>`;
+        }
+
+        // =====================================================================
+        // Live data from the Pi Testnet public API (Horizon). Each project is pinned to its
+        // exact asset code + issuer, so copies/fakes with the same name are never mixed in.
+        // Price = Test-Pi reserve / token reserve. Liquidity = total Test-Pi in all its pools.
+        // =====================================================================
+        const LIVE_API = 'https://api.testnet.minepi.com';
+        const LIVE_CACHE_KEY = 'tmc_live_v1';
+        const LIVE_MAP = {
+          slice: ['SLICE', 'GAAKMEW7GM5364YRRXFVVMF52R4YEEHB7LUNYTX3OONXUJKPKZXB6OK3'],
+          irra: ['IRRA', 'GAAKMEW7GM5364YRRXFVVMF52R4YEEHB7LUNYTX3OONXUJKPKZXB6OK3'],
+          archimedes: ['Archimedes', 'GBP7HXY4QXLKZBKIUR75Y6I3OHB2CQLAUA2FV2LCNDRPP54TZLNBSENX'],
+          pet: ['Pet', 'GBKTDITOCN3XWVOOXBCQJCYJT3DZZ6BBWDZXZ62DI5ONRMM7UZTI7QXV'],
+          zyn: ['ZYN', 'GAI2MNQ74QFJOXEGPV4NIZF2BSLEHRMH2Z73GJBRDLYURXRL3UNZ7ESG'],
+          datong: ['DATONG', 'GCORE6LBZS7JSUKXWTPCOGW3MGNJJNRUEKJYWNKUOZVJATXWFY4ETEAM'],
+          tarot: ['TAROT', 'GDAV4A2F5GXSIBGGI53FYJ3ET4FU4SH63DP7DR57PTW2KIUYTWJPHCAC'],
+          worldofpi: ['WORLDOFPI', 'GDAV4A2F5GXSIBGGI53FYJ3ET4FU4SH63DP7DR57PTW2KIUYTWJPHCAC'],
+          westerfold1: ['Westerfold1', 'GDAV4A2F5GXSIBGGI53FYJ3ET4FU4SH63DP7DR57PTW2KIUYTWJPHCAC'],
+          btc: ['BTC', 'GAJXVBDRQFZESETSKX473U4FMF2ZFY23NFKET7P4S5OYY64F5QQ6QII7'],
+          poc: ['POC', 'GACVFG6GEHGQKSPV34DIHIUSUNHROOIIPSTL6UAN52LZAJUB7UWFDNR6'],
+          pipi: ['PiPi', 'GACVFG6GEHGQKSPV34DIHIUSUNHROOIIPSTL6UAN52LZAJUB7UWFDNR6'],
+          pizzatoken: ['PizzaToken', 'GCAT4RF7TDMSW6NVO5GVIN54CDNN3ACP2QMEJTPPCABET4C5KYM3AHAY'],
+          usdt: ['USDT', 'GBWH6N7XIG4WAXUXRE2SDNWOGE4GOGJ5QWJ3IFBNX4WXPKTC2NKJIPFJ'],
+          coixa: ['Coixa', 'GBQWXEXG2TV7SBIUN2J44RLY6VZAC3BC5UJ62OFGH7GC7U3WRWXOLEMV'],
+          bii: ['BII', 'GBJMXW5TOWM7CFUYBXWEJE5NJ33X7I2RFVPFC7J67MY4AAF5A3OQ5TC6'],
+          bnpi: ['BNPI', 'GAXC7ETKKWO3CTL7BNSLUMIISMAZ5754Y4KPGJQH4QUBR5LO4SWKXSWN'],
+          ball: ['BALL', 'GDJDJ2MLP7NJLSU5FLP2CEPNHQ5FKBCYF47BCQHBUOQKQEAKSYIBSQRR'],
+          blastx: ['BLASTX', 'GDKCRGBQPBJLWC5ZDLC66K7DVGHO5QX6REU3Z6AAPPAUHDO3362UVR7A'],
+          shrimpswap: ['ShrimpSwap', 'GA4T4D3BHKFBZM23IH4EKXGKH46XF4DIPVLQBIJ7NKC3MIG2FR4F7PYP'],
+          spot: ['SPOT', 'GBMHGHDDO4I2BCYFVVEDYYWVHDF4P55T6TCR6ECAJQED4VDS3UE57TWB'],
+          awyt: ['AWYT', 'GDGTRZQ3RRGLMBTSZPQQCC4H3LZOAU4SHTHMEJQAXU4LZIGUGYCRSBNC'],
+          cyber: ['CYBER', 'GD256PPPOZZEVNE4HRS5BAI5AN4H43DKXOFIYT227HY5R4YYXYY32Q33'],
+          lnc: ['LNC', 'GCAEUIK65G2ZVWRXPAUI5TYV6RZ2PXSH7GK2M3PB5FWVV3USJD2TCYTE'],
+          eth: ['ETH', 'GBS5D3MWYMKVFVDWPHZGD2MR5VLTFBL4P5LEPW6KJQ2GMIOBZ2FML5FO'],
+          bnb: ['BNB', 'GBS5D3MWYMKVFVDWPHZGD2MR5VLTFBL4P5LEPW6KJQ2GMIOBZ2FML5FO'],
+          piket: ['PIKET', 'GD3T7THIXALVNXJ3Z76QKFEOSAAYNZNUF4YIF2PR53UCEACW2EDRTJMJ'],
+          ipm: ['IPM', 'GCMFDAAAN2CDKIOWBWEBU75LTLCMERKEZQZD3ZIQ4PYZLPMSWFZ3LKTZ'],
+          mapcap: ['MapCap', 'GBBGQUMVHMRRNQGFXXM7KJL6LH65DGUMVYHFXQXYQ7GKYILOOIV445IB'],
+          gm: ['GM', 'GBO6NM3W6QNM4ES46LSWPTH7GS7A5G5Z3H6GJXSJFAB77FGKU3ZTAWG7'],
+          cpi: ['CPI', 'GC3Q43M5BPZCG4C2MUECXWCAL4XEHCQGSYJTKCGCTZD5O5PH54FR3FWX'],
+          cp: ['CP', 'GCHABA3GK2F2PPSWIYLZGG3VRD56UPTTFE2MH2KVAOQARPNJ3ZMKMQ5M'],
+          phi: ['phi', 'GCFRLSEP7AAUGIQICMILY47PEPAG7Z66KUU2FU4VKNQTSVXOJBBSINZK'],
+          gmop: ['GMOP', 'GDUIGY53ZJYDLFIJC43CGKABUJWJDAOC5JQMZWW2I7AVUDL5X5ZKXFM7'],
+          tn: ['TN', 'GBV7DATMFOK2DOR4RT6Y7S6TCKJJXA57TQHNWHPBXQ2MHNC3D36I2HSP'],
+          kap: ['KAP', 'GCFZ22QTRBWATJHHS7IBGILHW3WPZ73V4J6J3AAB6DAV65N5I4XV4ZR2'],
+          pi2team: ['PI2TEAM', 'GBQDVKULDHSMJLJBXBKJDPTMLVQEIHDXWNBBUBT5CYY7K6V5VGSUOJU5']
+        };
+        function liveFmtAmt(v) {
+          if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+          if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+          if (v >= 1e3) return (v / 1e3).toFixed(2) + 'K';
+          return v.toFixed(2);
+        }
+        function liveFmtPrice(v) {
+          if (v >= 1e3) return liveFmtAmt(v);
+          if (v >= 1) return v.toFixed(2);
+          return String(Number(v.toPrecision(3)));
+        }
+        function liveGet(url) {
+          const timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('TIMEOUT')); }, 15000); });
+          const req = fetch(url, { headers: { 'Accept': 'application/json' } }).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+          });
+          return Promise.race([req, timeout]);
+        }
+        async function liveFetch(pair) {
+          const code = pair[0], issuer = pair[1];
+          const a = await liveGet(LIVE_API + '/assets?asset_code=' + encodeURIComponent(code) + '&asset_issuer=' + issuer + '&limit=1');
+          const r = ((a._embedded && a._embedded.records) || [])[0];
+          if (!r) throw new Error('asset not found');
+          const d = { ts: Date.now(), holders: (r.accounts && r.accounts.authorized) || 0, pools: r.num_liquidity_pools || 0, flags: r.flags || {}, native: 0, price: 0 };
+          if (d.pools > 0) {
+            const lp = await liveGet(LIVE_API + '/liquidity_pools?reserves=' + encodeURIComponent('native,' + code + ':' + issuer) + '&limit=200');
+            let sn = 0, st = 0;
+            ((lp._embedded && lp._embedded.records) || []).forEach(function (p) {
+              (p.reserves || []).forEach(function (x) { if (x.asset === 'native') sn += parseFloat(x.amount); else st += parseFloat(x.amount); });
+            });
+            d.native = sn; d.price = st > 0 ? sn / st : 0;
+          }
+          return d;
+        }
+        function liveApply(tok, d) {
+          tok.liveTs = d.ts; tok.holders = d.holders; tok.livePools = d.pools; tok.liveFlags = d.flags;
+          if (d.pools > 0 && d.native > 0) {
+            tok.liqNum = d.native; tok.liquidity = liveFmtAmt(d.native) + ' Test-Pi';
+            if (d.price > 0) tok.price = liveFmtPrice(d.price) + ' Test-Pi';
+          } else { tok.liqNum = 0; tok.liquidity = '—'; tok.price = '—'; }
+          if (/^LP Pool: /.test(tok.launchpadPool || '')) tok.launchpadPool = 'LP Pool: ' + tok.liquidity;
+        }
+        function applyLiveCache() {
+          try {
+            const c = JSON.parse(localStorage.getItem(LIVE_CACHE_KEY));
+            if (!c || !c.data) return;
+            Object.keys(c.data).forEach(function (id) { const t = TOKENS.find(function (x) { return x.id === id; }); if (t) liveApply(t, c.data[id]); });
+            state.live.ts = c.ts || 0;
+            TOKENS.sort(function (a, b) { return b.liqNum - a.liqNum; });
+          } catch (_) {}
+        }
+        async function refreshLive() {
+          if (state.live.busy) return;
+          state.live.busy = true; state.live.ok = 0; state.live.fail = 0; state.live.failed = []; render();
+          const ids = Object.keys(LIVE_MAP), got = {};
+          let i = 0;
+          async function worker() {
+            while (i < ids.length) {
+              const id = ids[i++];
+              const tok = TOKENS.find(function (x) { return x.id === id; });
+              if (!tok) continue;
+              try { const d = await liveFetch(LIVE_MAP[id]); liveApply(tok, d); got[id] = d; state.live.ok++; }
+              catch (e) { state.live.fail++; state.live.failed.push(id); state.live.lastErr = (e && e.message) || String(e); }
+            }
+          }
+          await Promise.all([worker(), worker(), worker(), worker()]);
+          if (state.live.ok) {
+            state.live.ts = Date.now();
+            TOKENS.sort(function (a, b) { return b.liqNum - a.liqNum; });
+            try {
+              const old = JSON.parse(localStorage.getItem(LIVE_CACHE_KEY)) || {};
+              localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify({ ts: state.live.ts, data: Object.assign({}, old.data || {}, got) }));
+            } catch (_) {}
+          }
+          state.live.busy = false; render();
+        }
+        function liveStatusLine() {
+          const isAr = state.lang === 'ar';
+          const L = state.live;
+          if (L.busy) return isAr ? '⏳ جارٍ تحديث البيانات من الشبكة...' : '⏳ Updating from the network...';
+          if (L.ts) {
+            const m = Math.max(0, Math.round((Date.now() - L.ts) / 60000));
+            const ago = m < 1 ? (isAr ? 'الآن' : 'just now') : (isAr ? 'منذ ' + m + ' د' : m + ' min ago');
+            return '🟢 ' + (isAr ? 'بيانات حية من شبكة Testnet · آخر تحديث ' : 'Live Testnet data · updated ') + ago + (L.fail ? (isAr ? ' · تعذّر تحديث ' + L.fail : ' · ' + L.fail + ' failed') : '');
+          }
+          return (isAr ? '⚠️ تعذّر الاتصال بالشبكة، البيانات من آخر لقطة' : '⚠️ Network unavailable, showing last snapshot') + (L.lastErr ? ' (' + L.lastErr + ')' : '');
         }
 
         function totalLiquidity() { return TOKENS.reduce(function (a, t) { return a + t.liqNum; }, 0); }
@@ -1151,6 +1373,8 @@
           commStars: 0,
           commDraft: '',
           commPosts: loadCommPosts(),
+          live: { ts: 0, busy: false, ok: 0, fail: 0, lastErr: '', failed: [] },
+          notifLog: [],
           compareIds: [],
           showCompare: false,
           alerts: loadAlerts() || [
@@ -1219,7 +1443,7 @@
             transHigh: 'قوي (70+)',
             transMid: 'متوسط (50-69)',
             transLow: 'ضعيف (أقل من 50)',
-            recommended: 'موصى به · أعلى تقييم',
+            recommended: 'الأعلى تقييماً',
             subWatch: 'المفضلة',
             watchEmpty: 'لا توجد مشاريع مفضلة بعد. اضغط ★ على أي مشروع لإضافته.',
             favAdd: 'أُضيف للمفضلة',
@@ -1291,7 +1515,7 @@
             transHigh: 'Strong (70+)',
             transMid: 'Mid (50-69)',
             transLow: 'Weak (below 50)',
-            recommended: 'Recommended · Top Rated',
+            recommended: 'Top rated',
             subWatch: 'Watchlist',
             watchEmpty: 'No favorites yet. Tap ★ on any project to add it.',
             favAdd: 'Added to watchlist',
@@ -1613,7 +1837,9 @@
           }
           const sorts = [['default', tx.sortDefault], ['liq', tx.sortLiq], ['score', tx.sortScore], ['unlock', tx.sortUnlock]];
           const transOpts = [['ALL', tx.transAll], ['high', tx.transHigh], ['mid', tx.transMid], ['low', tx.transLow]];
-          const recommended = TOKENS.slice().sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score; })[0];
+          const rankedByRating = TOKENS.slice().sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score || (b.holders || 0) - (a.holders || 0) || b.liqNum - a.liqNum; });
+          const recommended = rankedByRating[0];
+          const tiedWith = recommended ? rankedByRating.filter(function (x) { return x.id !== recommended.id && ratingOf(x).score === ratingOf(recommended).score; }) : [];
 
           return `
             <div class="space-y-3">
@@ -1652,7 +1878,8 @@
 
               ${recommended ? `
                 <div class="pi-card p-4" style="border:1.5px solid #713d92">
-                  <div class="text-[11px] font-extrabold text-[#713d92] mb-2">${tx.recommended}</div>
+                  <div class="text-[11px] font-extrabold text-[#713d92] mb-1">${tx.recommended}</div>
+                  ${tiedWith.length ? '<div class="text-[11px] text-[#88828c] mb-2">' + (state.lang === 'ar' ? 'تعادل في التقييم مع: ' : 'Tied on rating with: ') + tiedWith.slice(0, 4).map(function (x) { return escapeHtml(x.symbol); }).join(' · ') + '</div>' : '<div class="mb-1"></div>'}
                   <div class="flex items-center justify-between gap-3">
                     <div class="flex items-center gap-3 min-w-0">
                       ${renderTokenBadge(recommended, 'w-12 h-12')}
@@ -1896,6 +2123,8 @@
               ${state.toolSubTab === 'alerts' ? `
                 ${renderLaunchAlertCard()}
                 ${renderUnlockAlertCard()}
+                ${renderDiagCard()}
+                ${renderNotifTestCard()}
               ` : ''}
             </div>
           `;
@@ -2150,14 +2379,14 @@
           root.innerHTML = `
             <header class="pi-topbar text-white sticky top-0 z-30 shadow-md">
               <div class="max-w-2xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span class="w-8 h-8 shrink-0 rounded-full bg-white/15 border border-amber-300/75 flex items-center justify-center text-amber-300 font-black text-sm">π</span>
-                  <span class="text-base font-black tracking-wide text-white truncate">${tx.brand}</span>
+                <div class="shrink-0">
+                  <span class="text-base font-black tracking-wide text-white whitespace-nowrap">${tx.brand}</span>
                 </div>
-                <div class="flex items-center gap-1 shrink-0">
-                  <button id="darkModeBtn" type="button" class="w-8 h-8 rounded-xl text-sm font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center" title="${state.darkMode ? tx.lightMode : tx.darkMode}">${state.darkMode ? '☀' : '☾'}</button>
-                  <button id="langSwitchBtn" type="button" class="px-2 py-1.5 whitespace-nowrap rounded-xl text-xs font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition">${tx.langBtn}</button>
-                  <button id="piAuthBtn" type="button" class="px-2.5 py-1.5 whitespace-nowrap truncate max-w-[150px] rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('@' + escapeHtml(state.piUser.username)) : tx.piSignIn}</button>
+                <div class="flex items-center gap-1 min-w-0">
+                  <button id="darkModeBtn" type="button" class="w-7 h-7 shrink-0 rounded-xl text-sm font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center" title="${state.darkMode ? tx.lightMode : tx.darkMode}">${state.darkMode ? '☀' : '☾'}</button>
+                  <button id="langSwitchBtn" type="button" class="px-1.5 py-1 shrink-0 whitespace-nowrap rounded-xl text-xs font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition">${tx.langBtn}</button>
+                  <span class="w-7 h-7 shrink-0 rounded-full bg-white/15 border border-amber-300/75 flex items-center justify-center text-amber-300 font-black text-sm">π</span>
+                  <button id="piAuthBtn" type="button" class="px-2 py-1.5 whitespace-nowrap truncate max-w-[95px] rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('@' + escapeHtml(state.piUser.username)) : tx.piSignIn}</button>
                 </div>
               </div>
             </header>
@@ -2502,6 +2731,11 @@
               saveCommPosts(); render();
             });
           });
+          const liveBtn = document.getElementById('liveRefreshBtn'); if (liveBtn) liveBtn.addEventListener('click', refreshLive);
+          const liveBtn2 = document.getElementById('liveRefreshBtn2'); if (liveBtn2) liveBtn2.addEventListener('click', refreshLive);
+          const nC = document.getElementById('notifCheck'); if (nC) nC.addEventListener('click', notifRunCheck);
+          const nA = document.getElementById('notifAsk'); if (nA) nA.addEventListener('click', notifAsk);
+          const nS = document.getElementById('notifSend'); if (nS) nS.addEventListener('click', notifSend);
           const launchToggle = document.getElementById('launchAlertToggle');
           if (launchToggle) {
             launchToggle.addEventListener('click', function () {
@@ -2558,7 +2792,10 @@
           }
         });
 
+        applyLiveCache();
         render();
+        refreshLive();
+        setInterval(refreshLive, 300000);
         // Inside Pi Browser the user is already a Pioneer: sign in automatically (one-time Pi permission prompt).
         if (typeof window.Pi !== 'undefined') {
           setTimeout(function () {
