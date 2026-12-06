@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>اختبار قراءة بيانات Pi</title>
+<style>
+  :root { --p:#713d92; --bg:#f4f3f5; --card:#fff; --tx:#1c1b1f; --mut:#6d6773; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17121d; --card:#221a2c; --tx:#f1ecf5; --mut:#a79fb0; } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--tx); line-height:1.6; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  p { margin:0 0 12px; color:var(--mut); font-size:14px; }
+  .card { background:var(--card); border-radius:18px; padding:14px; margin-bottom:12px; box-shadow:0 1px 6px rgba(0,0,0,.08); }
+  button { font:inherit; font-weight:700; border:0; border-radius:14px; padding:12px 16px; background:var(--p); color:#fff; width:100%; }
+  button.alt { background:#e9dff1; color:#5a2f76; margin-top:8px; }
+  button:disabled { opacity:.6; }
+  .row { display:flex; gap:10px; align-items:flex-start; }
+  .ic { font-size:22px; line-height:1.2; flex:none; width:28px; text-align:center; }
+  .t { font-weight:800; font-size:15px; }
+  .d { font-size:13px; color:var(--mut); word-break:break-word; direction:ltr; text-align:left; white-space:pre-wrap; }
+  .d.ar { direction:rtl; text-align:right; }
+  textarea { width:100%; min-height:150px; border-radius:12px; border:1.5px solid #8884; padding:10px; background:var(--bg); color:var(--tx); font-size:12px; direction:ltr; }
+</style>
+</head>
+<body>
+  <h1>اختبار قراءة بيانات Pi</h1>
+  <p>الصفحة دي بتجرّب هل التطبيق يقدر يقرا بيانات المشاريع لوحده. دوس الزرار واستنى كام ثانية.</p>
+
+  <div class="card">
+    <button id="run">ابدأ الاختبار</button>
+    <button id="copy" class="alt" disabled>نسخ النتيجة</button>
+  </div>
+
+  <div id="results"></div>
+
+  <div class="card">
+    <div class="t">النتيجة كنص (ابعتها لي)</div>
+    <textarea id="report" readonly placeholder="هتظهر هنا بعد الاختبار"></textarea>
+  </div>
+
+<script>
+(function () {
+  var API = 'https://api.testnet.minepi.com';
+  var TOML = 'https://testspot.painori.com/.well-known/pi.toml';
+  var report = [];
+
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+
+  function addResult(ok, title, detail, arabic) {
+    var el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = '<div class="row"><div class="ic">' + (ok ? '✅' : '❌') + '</div><div><div class="t">' + esc(title) +
+      '</div><div class="d' + (arabic ? ' ar' : '') + '">' + esc(detail) + '</div></div></div>';
+    document.getElementById('results').appendChild(el);
+    report.push((ok ? 'OK   ' : 'FAIL ') + title + '\n     ' + detail.replace(/\n/g, '\n     '));
+  }
+
+  function get(url, asText) {
+    var timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('TIMEOUT')); }, 12000); });
+    var req = fetch(url, asText ? {} : { headers: { 'Accept': 'application/json' } })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return asText ? r.text() : r.json();
+      });
+    return Promise.race([req, timeout]);
+  }
+
+  function failMsg(e) {
+    if (e && e.message === 'TIMEOUT') return 'انتهت المهلة (12 ثانية بدون رد).';
+    return 'فشل: ' + (e && e.message ? e.message : e) + '\nغالباً المتصفح منع القراءة (CORS) أو الموقع مش شغال.';
+  }
+
+  async function run() {
+    var btn = document.getElementById('run');
+    btn.disabled = true; btn.textContent = 'جارٍ الاختبار...';
+    document.getElementById('results').innerHTML = '';
+    if (location.origin === 'null' || location.protocol === 'file:' || /Claude\//.test(navigator.userAgent)) {
+      var w = document.createElement('div'); w.className = 'card';
+      w.innerHTML = '<div class="d ar">⚠️ الصفحة مفتوحة من تطبيق Claude أو من ملف على الجهاز، فالنتيجة مش حقيقية. ارفعها على موقعك وافتحها من Pi Browser.</div>';
+      document.getElementById('results').appendChild(w);
+    }
+    report = ['Pi fetch test ' + new Date().toISOString(), 'UA: ' + navigator.userAgent, 'Origin: ' + location.origin, ''];
+
+    // 1. API root: which endpoints exist
+    var links = null;
+    try {
+      var root = await get(API + '/');
+      links = root._links ? Object.keys(root._links) : [];
+      addResult(true, '1) واجهة Testnet الرئيسية', 'الروابط المتاحة:\n' + links.join(', '));
+    } catch (e) { addResult(false, '1) واجهة Testnet الرئيسية', failMsg(e), true); }
+
+    // 2. assets list
+    try {
+      var a = await get(API + '/assets?limit=3');
+      var recs = (a._embedded && a._embedded.records) || [];
+      var f = recs[0] || {};
+      addResult(true, '2) قائمة التوكنز', 'عدد السجلات: ' + recs.length + '\nأول توكن: ' + (f.asset_code || '-') + ' | الحاملين: ' + ((f.accounts && f.accounts.authorized) || '-') + ' | مجمعات: ' + (f.num_liquidity_pools || 0));
+    } catch (e) { addResult(false, '2) قائمة التوكنز', failMsg(e), true); }
+
+    // 3. liquidity pools (needed for price + depth)
+    try {
+      var lp = await get(API + '/liquidity_pools?limit=3');
+      var pr = (lp._embedded && lp._embedded.records) || [];
+      var p = pr[0] || {};
+      var res = (p.reserves || []).map(function (x) { return x.asset + ' = ' + x.amount; }).join('\n');
+      addResult(true, '3) مجمعات السيولة', 'عدد السجلات: ' + pr.length + '\nأول مجمع:\n' + (res || 'مفيش reserves'));
+    } catch (e) { addResult(false, '3) مجمعات السيولة', failMsg(e), true); }
+
+    // 4. toml from a project domain
+    try {
+      var t = await get(TOML, true);
+      addResult(true, '4) ملف pi.toml من موقع مشروع', t.slice(0, 160).replace(/\s+$/, ''));
+    } catch (e) { addResult(false, '4) ملف pi.toml من موقع مشروع', failMsg(e), true); }
+
+    var el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = '<div class="d ar">خلص الاختبار. ابعت لي صورة الشاشة دي أو دوس "نسخ النتيجة".</div>';
+    document.getElementById('results').appendChild(el);
+    document.getElementById('report').value = report.join('\n');
+    btn.disabled = false; btn.textContent = 'اختبر تاني';
+    document.getElementById('copy').disabled = false;
+  }
+
+  document.getElementById('run').addEventListener('click', run);
+  document.getElementById('copy').addEventListener('click', function () {
+    var ta = document.getElementById('report');
+    ta.select();
+    try { if (navigator.clipboard) navigator.clipboard.writeText(ta.value); else document.execCommand('copy'); } catch (_) { try { document.execCommand('copy'); } catch (__) {} }
+    this.textContent = 'تم النسخ';
+  });
+})();
+</script>
+</body>
+</html>
