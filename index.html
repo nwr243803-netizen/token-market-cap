@@ -838,7 +838,7 @@
                 <div class="text-xs font-bold" style="opacity:.88">${isAr ? 'مؤشر Pi · نظام الرموز' : 'Pi Index · Token Ecosystem'}</div>
                 <span class="flex items-center gap-1.5"><span class="text-[11px] font-bold px-2 py-0.5 rounded-lg" style="background:rgba(255,255,255,.16)">Test-Pi</span><button id="liveRefreshBtn" type="button" class="text-[11px] font-bold px-2 py-0.5 rounded-lg text-white" style="background:rgba(255,255,255,.16)">🔄 ${isAr ? 'تحديث' : 'Refresh'}</button></span>
               </div>
-              <div class="mt-2 font-black leading-none" style="font-size:46px">${valTxt}</div>
+              <div class="mt-2 font-black leading-none" style="font-size:46px"><span dir="ltr">${valTxt}</span></div>
               <div class="text-xs mt-2" style="opacity:.88">${isAr ? 'متوسط تغيّر الأسعار منذ الإطلاق، موزون بالسيولة' : 'Average price change since launch, liquidity-weighted'}</div>
               <div class="text-[11px] mt-1" style="opacity:.7">${isAr ? ('مبني على ' + ix.n + ' من ' + TOKENS.length + ' مشروع لديها بيانات تغيّر') : ('Based on ' + ix.n + ' of ' + TOKENS.length + ' projects with change data')}</div>
               <div class="text-[11px] mt-2 font-bold" style="opacity:.95">${liveStatusLine()}</div>
@@ -907,8 +907,8 @@
         function daysText(d) {
           const isAr = state.lang === 'ar';
           if (d === 0) return isAr ? 'اليوم' : 'Today';
-          if (d > 0) return isAr ? ('بعد ' + d + ' يوم') : ('in ' + d + ' day(s)');
-          return isAr ? ('منذ ' + (-d) + ' يوم') : ((-d) + ' day(s) ago');
+          if (d > 0) return isAr ? ('بعد ' + arUnit(d, AR_DAY)) : ('in ' + d + ' day(s)');
+          return isAr ? ('منذ ' + arUnit(-d, AR_DAY)) : ((-d) + ' day(s) ago');
         }
         function dueUnlocks() {
           return TOKENS.filter(function (x) { return isFollowingUnlock(x.id); })
@@ -1095,7 +1095,7 @@
               </div>
 
               <div class="pi-card p-4 space-y-2.5">
-                ${me ? `<div class="text-xs text-[#88828c]">${isAr ? 'تكتب باسم' : 'Posting as'} <strong class="text-[#713d92]">@${escapeHtml(me)}</strong></div>` : `<div class="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs"><span class="font-bold">${state.piBusy ? (isAr ? 'جارٍ تسجيل الدخول عبر Pi...' : 'Signing in with Pi...') : (isAr ? 'افتح التطبيق من داخل Pi Browser لتكتب تعليقاً.' : 'Open the app inside Pi Browser to post.')}</span></div>`}
+                ${me ? `<div class="text-xs text-[#88828c]">${isAr ? 'تكتب باسم' : 'Posting as'} <strong class="text-[#713d92]"><bdi dir="ltr">@${escapeHtml(me)}</bdi></strong></div>` : `<div class="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs"><span class="font-bold">${state.piBusy ? (isAr ? 'جارٍ تسجيل الدخول عبر Pi...' : 'Signing in with Pi...') : (isAr ? 'افتح التطبيق من داخل Pi Browser لتكتب تعليقاً.' : 'Open the app inside Pi Browser to post.')}</span></div>`}
                 ${stars ? `<div class="flex items-center gap-1" dir="ltr">${stars}</div>` : ''}
                 <textarea id="commText" rows="3" maxlength="${COMM_MAX}" placeholder="${escapeAttr(isAr ? 'اكتب تعليقك أو رأيك في المشروع...' : 'Write your comment or opinion...')}" class="w-full px-3 py-2.5 text-sm bg-[#f4f3f5] text-[#1c1b1f]" style="border:1.5px solid #222;border-radius:14px">${escapeHtml(state.commDraft)}</textarea>
                 <button id="commPostBtn" type="button" class="w-full py-2.5 rounded-xl bg-[#713d92] text-white text-xs font-extrabold">${isAr ? 'نشر' : 'Post'}</button>
@@ -1106,7 +1106,7 @@
                 const liked = me && p.likes.indexOf(me) !== -1;
                 return `<div class="pi-card p-3.5 space-y-2">
                   <div class="flex items-center justify-between gap-2">
-                    <div class="text-xs font-extrabold text-[#1c1b1f]">@${escapeHtml(p.user)}</div>
+                    <div class="text-xs font-extrabold text-[#1c1b1f]"><bdi dir="ltr">@${escapeHtml(p.user)}</bdi></div>
                     <span class="text-[11px] font-bold text-[#713d92] bg-[#f4ecf9] px-2 py-0.5 rounded-lg">${escapeHtml(commLabel(p.tokenId))}</span>
                   </div>
                   ${p.stars ? `<div class="text-sm" style="color:#eab308" dir="ltr">${commStarsText(p.stars)}</div>` : ''}
@@ -1205,7 +1205,7 @@
           return d;
         }
         function liveApply(tok, d) {
-          tok.liveTs = d.ts; tok.holders = d.holders; tok.livePools = d.pools; tok.liveFlags = d.flags;
+          tok.liveTs = d.ts; tok.livePrice = d.price; tok.holders = d.holders; tok.livePools = d.pools; tok.liveFlags = d.flags;
           if (d.pools > 0 && d.native > 0) {
             tok.liqNum = d.native; tok.liquidity = liveFmtAmt(d.native) + ' Test-Pi';
             if (d.price > 0) tok.price = liveFmtPrice(d.price) + ' Test-Pi';
@@ -1244,6 +1244,7 @@
               localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify({ ts: state.live.ts, data: Object.assign({}, old.data || {}, got) }));
             } catch (_) {}
           }
+          if (state.live.ok && !state.digest) state.digest = buildDigest();
           state.live.busy = false; render();
         }
         function liveStatusLine() {
@@ -1258,6 +1259,79 @@
           return (isAr ? '⚠️ تعذّر الاتصال بالشبكة، البيانات من آخر لقطة' : '⚠️ Network unavailable, showing last snapshot') + (L.lastErr ? ' (' + L.lastErr + ')' : '');
         }
 
+        // ---- Since your last visit (in-app digest; no server needed) ----
+        const VISIT_KEY = 'tmc_visit_v1';
+        function visitSnapshot() {
+          const o = {};
+          TOKENS.forEach(function (t) { if (t.liveTs && t.livePrice > 0) o[t.id] = [t.livePrice, t.liqNum]; });
+          return o;
+        }
+        function buildDigest() {
+          let prev = null;
+          try { prev = JSON.parse(localStorage.getItem(VISIT_KEY)); } catch (_) {}
+          const now = Date.now(), snap = visitSnapshot();
+          const d = { first: !prev || !prev.snap, ts: prev && prev.ts ? prev.ts : now, price: [], liq: [] };
+          if (!d.first) {
+            TOKENS.forEach(function (t) {
+              const a = prev.snap[t.id], b = snap[t.id];
+              if (!a || !b || !(a[0] > 0)) return;
+              const dp = (b[0] - a[0]) / a[0] * 100;
+              const dl = a[1] > 0 ? (b[1] - a[1]) / a[1] * 100 : 0;
+              if (Math.abs(dp) >= 5) d.price.push({ s: t.symbol, v: dp });
+              if (Math.abs(dl) >= 10) d.liq.push({ s: t.symbol, v: dl });
+            });
+            d.price.sort(function (x, y) { return Math.abs(y.v) - Math.abs(x.v); });
+            d.liq.sort(function (x, y) { return Math.abs(y.v) - Math.abs(x.v); });
+          }
+          // keep the old baseline if it is less than an hour old, so quick re-opens still show changes
+          if (d.first || now - prev.ts >= 3600000) {
+            try { localStorage.setItem(VISIT_KEY, JSON.stringify({ ts: now, snap: snap })); } catch (_) {}
+          }
+          return d;
+        }
+        function arUnit(n, u) {
+          if (n === 1) return u[0];
+          if (n === 2) return u[1];
+          return n + ' ' + (n >= 3 && n <= 10 ? u[2] : u[3]);
+        }
+        const AR_MIN = ['دقيقة', 'دقيقتين', 'دقائق', 'دقيقة'], AR_HOUR = ['ساعة', 'ساعتين', 'ساعات', 'ساعة'], AR_DAY = ['يوم', 'يومين', 'أيام', 'يوماً'];
+        function digestAgo(ts) {
+          const isAr = state.lang === 'ar';
+          const m = Math.max(1, Math.round((Date.now() - ts) / 60000));
+          if (m < 60) return isAr ? 'منذ ' + arUnit(m, AR_MIN) : m + ' min ago';
+          const h = Math.round(m / 60);
+          if (h < 48) return isAr ? 'منذ ' + arUnit(h, AR_HOUR) : h + ' h ago';
+          const dd = Math.round(h / 24);
+          return isAr ? 'منذ ' + arUnit(dd, AR_DAY) : dd + ' days ago';
+        }
+        function digestPct(v) { return '<bdi dir="ltr">' + (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + '%</bdi>'; }
+        function renderDigestCard() {
+          const D = state.digest;
+          if (!D || state.digestDismissed) return '';
+          const isAr = state.lang === 'ar';
+          const line = function (icon, txt) { return '<div class="text-xs text-[#1c1b1f] leading-relaxed">' + icon + ' ' + txt + '</div>'; };
+          let body = '';
+          if (D.first) {
+            body = line('👋', isAr ? 'أهلاً بك. من زيارتك القادمة سنعرض لك هنا ما الذي تغيّر منذ آخر مرة.' : 'Welcome. From your next visit we will show what changed since last time.');
+          } else {
+            const top = function (arr) { return arr.slice(0, 3).map(function (x) { return escapeHtml(x.s) + ' ' + digestPct(x.v); }).join(' · '); };
+            body += D.price.length ? line('💹', (isAr ? 'تحرّكات الأسعار: ' : 'Price moves: ') + top(D.price)) : line('💹', isAr ? 'الأسعار مستقرة (لا تغيّر 5% أو أكثر).' : 'Prices are steady (no move of 5% or more).');
+            if (D.liq.length) body += line('💧', (isAr ? 'تغيّر السيولة: ' : 'Liquidity changes: ') + top(D.liq));
+            const due = dueUnlocks();
+            if (due.length) body += line('🔓', (isAr ? 'فك قفل قريب في مشاريع تتابعها: ' : 'Upcoming unlock in projects you follow: ') + due.map(function (x) { return escapeHtml(x.tok.symbol) + ' (' + daysText(x.days) + ')'; }).join(' · '));
+            const nl = newLaunches();
+            if (nl.length) body += line('🚀', (isAr ? 'إطلاق جديد في Launchpad: ' : 'New Launchpad launch: ') + nl.map(function (x) { return escapeHtml(x.symbol); }).join(' · '));
+          }
+          return `
+            <div class="pi-card p-4 space-y-2" style="border:1.5px solid #713d92">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold text-[#713d92]">📅 ${D.first ? (isAr ? 'مرحباً' : 'Welcome') : (isAr ? 'من آخر زيارتك (' : 'Since your last visit (') + digestAgo(D.ts) + ')'}</div>
+                <button type="button" class="digest-dismiss px-2.5 py-1 rounded-lg bg-[#f4ecf9] text-[#5a2f76] text-[11px] font-bold shrink-0">${isAr ? 'تم' : 'Got it'}</button>
+              </div>
+              ${body}
+            </div>`;
+        }
+
         function totalLiquidity() { return TOKENS.reduce(function (a, t) { return a + t.liqNum; }, 0); }
         function shareOf(tok) { const tot = totalLiquidity(); return tot ? Math.round(tok.liqNum / tot * 1000) / 10 : 0; }
 
@@ -1266,6 +1340,7 @@
           const tot = totalLiquidity();
           const withData = TOKENS.filter(function (t) { return t.liqNum > 0; }).length;
           const missing = TOKENS.length - withData;
+          const missingNames = TOKENS.filter(function (t) { return !(t.liqNum > 0); }).map(function (t) { return t.symbol; }).join(', ');
           const lp = TOKENS.filter(function (t) { return /Pioneers/.test(String(t.pioneers)); });
           const committed = lp.reduce(function (a, t) { return a + parseAmt(t.committed); }, 0);
           const parts = lp.reduce(function (a, t) { return a + parseAmt(t.pioneers); }, 0);
@@ -1282,7 +1357,7 @@
             <div class="pi-card p-4">
               <div class="pi-title">${isAr ? 'إجمالي السيولة · كل المجمعات' : 'Total Liquidity · All Pools'}</div>
               <div class="mt-2 font-extrabold leading-tight" style="font-size:34px">${fmtAmt(tot)} <span class="text-base font-bold">Test-Pi</span></div>
-              <div class="text-xs text-[#88828c] mt-1">${isAr ? ('مجمع ' + withData + ' مشروع' + (missing ? ' · ' + missing + ' مشروع بدون بيانات سيولة (KAP, Pi2Team) غير محسوبين' : '')) : (withData + ' pools' + (missing ? ' · ' + missing + ' projects without liquidity data (KAP, Pi2Team) not counted' : ''))}</div>
+              <div class="text-xs text-[#88828c] mt-1">${isAr ? ('مجمع ' + withData + ' مشروع' + (missing ? ' · ' + missing + ' مشروع بدون بيانات سيولة (' + escapeHtml(missingNames) + ') غير محسوبين' : '')) : (withData + ' pools' + (missing ? ' · ' + missing + ' projects without liquidity data (' + escapeHtml(missingNames) + ') not counted' : ''))}</div>
               <div class="pi-line"></div>
               <div class="pi-title">${isAr ? 'حوض Launchpad' : 'Launchpad Pool'}</div>
               <div class="mt-2 font-extrabold leading-tight" style="font-size:28px">${fmtAmt(committed)} <span class="text-sm font-bold">Test-Pi</span></div>
@@ -1375,6 +1450,10 @@
           commPosts: loadCommPosts(),
           live: { ts: 0, busy: false, ok: 0, fail: 0, lastErr: '', failed: [] },
           notifLog: [],
+          debug: (function () { try { return localStorage.getItem('tmc_debug') === '1'; } catch (_) { return false; } })(),
+          tapTimes: [],
+          digest: null,
+          digestDismissed: false,
           compareIds: [],
           showCompare: false,
           alerts: loadAlerts() || [
@@ -1844,6 +1923,7 @@
           return `
             <div class="space-y-3">
               ${renderPiIndex()}
+              ${renderDigestCard()}
               ${renderNewLaunchBanner()}
               ${renderUnlockBanner()}
               ${renderOverview()}
@@ -2123,8 +2203,7 @@
               ${state.toolSubTab === 'alerts' ? `
                 ${renderLaunchAlertCard()}
                 ${renderUnlockAlertCard()}
-                ${renderDiagCard()}
-                ${renderNotifTestCard()}
+                ${state.debug ? renderDiagCard() : ''}
               ` : ''}
             </div>
           `;
@@ -2192,11 +2271,10 @@
                 isAr ? 'أعلن فريق Pi أن Launchpad وDEX وAMM سيصلون إلى Mainnet في الربع الأول من 2027. حتى ذلك الحين كل ما تراه هنا اختبار. فعّل تنبيه الإطلاق من تبويب الأدوات وتابع فك القفل.' : 'Pi announced that Launchpad, DEX and AMM will reach Mainnet in Q1 2027. Until then everything here is test data. Turn on the launch alert from the Tools tab and follow unlocks.')}
 
               ${card(8, isAr ? 'مصادر رسمية فقط + أمان' : 'Official sources only + safety',
-                isAr ? 'البيانات هنا مستمدة من محفظة Pi وLaunchpad. المصدر الرسمي الوحيد هو minepi.com وحساب @PiCoreTeam. لا تشارك عبارة الاسترداد أو كلمة المرور أبداً، وتجاهل أي روابط أو أرقام من حسابات غير موثقة.' : 'Data here is derived from the Pi wallet and Launchpad. The only official sources are minepi.com and @PiCoreTeam. Never share your recovery phrase or password, and ignore links or numbers from unverified accounts.',
+                isAr ? 'البيانات هنا مستمدة من محفظة Pi وLaunchpad. المصدر الرسمي الوحيد هو minepi.com. لا تشارك عبارة الاسترداد أو كلمة المرور أبداً، وتجاهل أي روابط أو أرقام من حسابات غير موثقة.' : 'Data here is derived from the Pi wallet and Launchpad. The only official source is minepi.com. Never share your recovery phrase or password, and ignore links or numbers from unverified accounts.',
                 '<div class="mt-2 flex flex-wrap gap-2">' +
-                  '<a href="https://minepi.com/blog/pi-launchpad/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Pi Launchpad Blog</a>' +
-                  '<a href="https://minepi.com/blog/launchpad-update-flow/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Participation Flow</a>' +
-                  '<a href="https://minepi.com/blog/launchpad-liquidity-pool/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">SLICE LP Recap</a>' +
+                  '<a href="https://minepi.com/blog/launchpad-update-flow/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Pi Launchpad</a>' +
+                  '<a href="https://minepi.com/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Pi Network</a>' +
                 '</div>', true)}
             </div>`;
         }
@@ -2380,13 +2458,13 @@
             <header class="pi-topbar text-white sticky top-0 z-30 shadow-md">
               <div class="max-w-2xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
                 <div class="shrink-0">
-                  <span class="text-base font-black tracking-wide text-white whitespace-nowrap">${tx.brand}</span>
+                  <span id="brandTap" class="text-base font-black tracking-wide text-white whitespace-nowrap">${tx.brand}</span>
                 </div>
                 <div class="flex items-center gap-1 min-w-0">
                   <button id="darkModeBtn" type="button" class="w-7 h-7 shrink-0 rounded-xl text-sm font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center" title="${state.darkMode ? tx.lightMode : tx.darkMode}">${state.darkMode ? '☀' : '☾'}</button>
                   <button id="langSwitchBtn" type="button" class="px-1.5 py-1 shrink-0 whitespace-nowrap rounded-xl text-xs font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition">${tx.langBtn}</button>
                   <span class="w-7 h-7 shrink-0 rounded-full bg-white/15 border border-amber-300/75 flex items-center justify-center text-amber-300 font-black text-sm">π</span>
-                  <button id="piAuthBtn" type="button" class="px-2 py-1.5 whitespace-nowrap truncate max-w-[95px] rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('@' + escapeHtml(state.piUser.username)) : tx.piSignIn}</button>
+                  <button id="piAuthBtn" type="button" class="px-2 py-1.5 whitespace-nowrap truncate max-w-[95px] rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('<bdi dir="ltr">@' + escapeHtml(state.piUser.username) + '</bdi>') : tx.piSignIn}</button>
                 </div>
               </div>
             </header>
@@ -2732,6 +2810,17 @@
             });
           });
           const liveBtn = document.getElementById('liveRefreshBtn'); if (liveBtn) liveBtn.addEventListener('click', refreshLive);
+          document.querySelectorAll('.digest-dismiss').forEach(function (b) { b.addEventListener('click', function () { state.digestDismissed = true; render(); }); });
+          const brandTap = document.getElementById('brandTap');
+          if (brandTap) brandTap.addEventListener('click', function () {
+            const now = Date.now();
+            state.tapTimes = state.tapTimes.filter(function (t) { return now - t < 3000; }).concat([now]);
+            if (state.tapTimes.length >= 5) {
+              state.tapTimes = []; state.debug = !state.debug;
+              try { localStorage.setItem('tmc_debug', state.debug ? '1' : '0'); } catch (_) {}
+              notify(state.debug ? 'وضع التشخيص: مفعّل' : 'وضع التشخيص: متوقف');
+            }
+          });
           const liveBtn2 = document.getElementById('liveRefreshBtn2'); if (liveBtn2) liveBtn2.addEventListener('click', refreshLive);
           const nC = document.getElementById('notifCheck'); if (nC) nC.addEventListener('click', notifRunCheck);
           const nA = document.getElementById('notifAsk'); if (nA) nA.addEventListener('click', notifAsk);
