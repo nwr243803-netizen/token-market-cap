@@ -1631,35 +1631,60 @@
           }).join('') + `</div></div>`;
         }
         function renderSinceVisit() {
+          if (state.digestDismissed) return '';
           const prev = state.lastVisit;
-          if (!prev) return '';
-          const dt = Date.now() - prev.t;
-          if (dt < 10 * 60 * 1000) return '';
-          const now = totalLiquidity();
-          const pct = prev.tot > 0 ? ((now - prev.tot) / prev.tot) * 100 : 0;
-          let best = null;
-          TOKENS.forEach(function (t) {
-            const p0 = prev.prices[t.id], p1 = parseAmt(t.price);
-            if (!(p0 > 0) || !(p1 > 0)) return;
-            const d = ((p1 - p0) / p0) * 100;
-            if (Math.abs(d) < 0.01) return;
-            if (!best || Math.abs(d) > Math.abs(best.d)) best = { tok: t, d: d };
-          });
-          const col = pct >= 0 ? '#22c08a' : '#e5484d';
-          const sign = pct >= 0 ? '+' : '';
-          const bestHtml = best ? `<button type="button" data-open-id="${best.tok.id}" class="open-detail-btn flex items-center gap-1.5 mt-2 text-xs font-bold" style="background:none;border:0;padding:0;color:inherit;box-shadow:none">
-              <span class="text-[#88828c] font-normal">${X('أكبر حركة', 'Biggest move')}</span>
-              <span class="text-[#1c1b1f]">${escapeHtml(best.tok.symbol)}</span>
-              <span dir="ltr" style="color:${best.d >= 0 ? '#22c08a' : '#e5484d'};unicode-bidi:isolate;display:inline-block">${best.d >= 0 ? '+' : ''}${best.d.toFixed(1)}%</span>
-            </button>` : '';
-          return `<div class="pi-card p-4" style="border-inline-start:4px solid ${col}">
-            <div class="flex items-center justify-between gap-2">
-              <div class="pi-title">${X('من آخر زيارة', 'Since your last visit')}</div>
-              <div class="text-[11px] text-[#88828c]">${visitAgo(dt)}</div>
-            </div>
-            <div class="mt-1.5 text-sm font-bold">${X('السوق اتحرك', 'The market moved')} <span dir="ltr" style="color:${col};unicode-bidi:isolate;display:inline-block">${sign}${pct.toFixed(1)}%</span></div>
-            ${bestHtml}
-          </div>`;
+          const D = state.digest;
+          const dt = prev ? (Date.now() - prev.t) : 0;
+          const fresh = !!(prev && dt >= 10 * 60 * 1000);
+          if (!D && !fresh) return '';
+          const line = function (icon, txt) { return '<div class="text-xs text-[#1c1b1f] leading-relaxed mt-1">' + icon + ' ' + txt + '</div>'; };
+          let body = '';
+          let accent = '#0f9d68';
+          if (D && D.first) {
+            body = line('👋', X('أهلاً بك. من زيارتك القادمة سنعرض لك هنا ما الذي تغيّر منذ آخر مرة.', 'Welcome. From your next visit we will show what changed since last time.'));
+          } else {
+            if (fresh) {
+              const tot = totalLiquidity();
+              const pct = prev.tot > 0 ? ((tot - prev.tot) / prev.tot) * 100 : 0;
+              let best = null;
+              TOKENS.forEach(function (t) {
+                const p0 = prev.prices[t.id], p1 = parseAmt(t.price);
+                if (!(p0 > 0) || !(p1 > 0)) return;
+                const d = ((p1 - p0) / p0) * 100;
+                if (Math.abs(d) < 0.01) return;
+                if (!best || Math.abs(d) > Math.abs(best.d)) best = { tok: t, d: d };
+              });
+              const col = pct >= 0 ? '#22c08a' : '#e5484d';
+              accent = col;
+              const sign = pct >= 0 ? '+' : '';
+              body += '<div class="mt-1.5 text-sm font-bold">' + X('السوق اتحرك', 'The market moved') + ' <span dir="ltr" style="color:' + col + ';unicode-bidi:isolate;display:inline-block">' + sign + pct.toFixed(1) + '%</span></div>';
+              if (best) {
+                body += '<button type="button" data-open-id="' + best.tok.id + '" class="open-detail-btn flex items-center gap-1.5 mt-2 text-xs font-bold" style="background:none;border:0;padding:0;color:inherit;box-shadow:none">' +
+                  '<span class="text-[#88828c] font-normal">' + X('أكبر حركة', 'Biggest move') + '</span>' +
+                  '<span class="text-[#1c1b1f]">' + escapeHtml(best.tok.symbol) + '</span>' +
+                  '<span dir="ltr" style="color:' + (best.d >= 0 ? '#22c08a' : '#e5484d') + ';unicode-bidi:isolate;display:inline-block">' + (best.d >= 0 ? '+' : '') + best.d.toFixed(1) + '%</span>' +
+                  '</button>';
+              }
+            }
+            if (D && !D.first) {
+              const top = function (arr) { return arr.slice(0, 3).map(function (x) { return escapeHtml(x.s) + ' ' + digestPct(x.v); }).join(' · '); };
+              body += D.price.length ? line('💹', (X('تحرّكات الأسعار: ', 'Price moves: ')) + top(D.price)) : line('💹', X('الأسعار مستقرة (لا تغيّر 5% أو أكثر).', 'Prices are steady (no move of 5% or more).'));
+              if (D.liq.length) body += line('💧', (X('تغيّر السيولة: ', 'Liquidity changes: ')) + top(D.liq));
+              const due = dueUnlocks();
+              if (due.length) body += line('🔓', (X('فك قفل قريب في مشاريع تتابعها: ', 'Upcoming unlock in projects you follow: ')) + due.map(function (x) { return escapeHtml(x.tok.symbol) + ' (' + daysText(x.days) + ')'; }).join(' · '));
+              const nl = newLaunches();
+              if (nl.length) body += line('🚀', (X('إطلاق جديد في Launchpad: ', 'New Launchpad launch: ')) + nl.map(function (x) { return escapeHtml(x.symbol); }).join(' · '));
+            }
+          }
+          const ago = (D && D.ts) ? digestAgo(D.ts) : visitAgo(dt);
+          return '<div class="pi-card p-4" style="border-inline-start:4px solid ' + accent + '">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<div class="pi-title">' + X('من آخر زيارة', 'Since your last visit') + '</div>' +
+              '<div class="flex items-center gap-2">' +
+                '<div class="text-[11px] text-[#88828c]">' + ago + '</div>' +
+                '<button type="button" class="digest-dismiss px-2.5 py-1 rounded-lg bg-[#f4ecf9] text-[#5a2f76] text-[11px] font-bold shrink-0">' + X('تم', 'Got it') + '</button>' +
+              '</div>' +
+            '</div>' + body + '</div>';
         }
 
         function renderOverview() {
@@ -2310,7 +2335,6 @@
               ${renderSinceVisit()}
               ${renderFavStrip()}
               ${renderPiIndex()}
-              ${renderDigestCard()}
               ${renderNewLaunchBanner()}
               ${renderUnlockBanner()}
               ${renderOverview()}
