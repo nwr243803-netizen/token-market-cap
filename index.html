@@ -2786,7 +2786,32 @@
           g.fillStyle = '#8bf0c4';
           g.fill();
         }
+        const CARD_CACHE = {};
+        function cardKey(tok) {
+          const arr = ((state.history || {})[tok.id] || []).filter(function (x) { return x.p > 0; });
+          return [tok.id, tok.price, tok.change, tok.liquidity, tok.domain, ratingOf(tok).score, arr.length, arr.length ? arr[arr.length - 1].t : ''].join('|');
+        }
+        function cardName(tok) { return 'tmc-' + String(tok.symbol || 'token').toLowerCase() + '.png'; }
         function shareTokenCard(tok) {
+          const hit = CARD_CACHE[cardKey(tok)];
+          let file = null;
+          try {
+            if (hit && typeof File !== 'undefined') file = new File([hit.blob], cardName(tok), { type: 'image/png' });
+          } catch (e) { file = null; }
+          if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+            try {
+              navigator.share({ files: [file], title: tok.symbol }).catch(function () { renderTokenCard(tok); });
+              return;
+            } catch (e) {}
+          }
+          renderTokenCard(tok);
+        }
+        function warmShareCard(tok) {
+          if (!tok) return;
+          if (CARD_CACHE[cardKey(tok)]) return;
+          try { renderTokenCard(tok, true); } catch (e) {}
+        }
+        function renderTokenCard(tok, silent) {
           const tx = t();
           const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
           const W = 1080, H = 1080;
@@ -2972,8 +2997,9 @@
           g.fillText('TokenMarketCap', 0, 54);
           g.restore();
 
-          const name = 'tmc-' + String(tok.symbol || 'token').toLowerCase() + '.png';
-          const showImage = function (url) {
+          const name = cardName(tok);
+          const key = cardKey(tok);
+          const showImage = function (url, blob) {
             const old = document.getElementById('sharePreview');
             if (old) old.remove();
             const wrap = document.createElement('div');
@@ -2983,37 +3009,34 @@
               X('الصورة جاهزة. اضغط عليها مطولاً لحفظها في صور جهازك.', 'The image is ready. Long-press it to save it to your photos.') + '</div>' +
               '<img id="sharePreviewImg" alt="" style="max-width:100%;max-height:66vh;border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,0.45)">' +
               '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">' +
+              '<button id="sharePreviewShare" type="button" style="padding:11px 20px;border-radius:12px;background:#0b1220;color:#fff;font-size:13px;font-weight:900;border:0">' + X('مشاركة', 'Share') + '</button>' +
               '<a id="sharePreviewDl" download="' + name + '" style="padding:11px 20px;border-radius:12px;background:#12a86f;color:#fff;font-size:13px;font-weight:900;text-decoration:none">' + X('تحميل', 'Download') + '</a>' +
               '<button id="sharePreviewClose" type="button" style="padding:11px 20px;border-radius:12px;background:rgba(255,255,255,0.16);color:#fff;font-size:13px;font-weight:900;border:0">' + X('إغلاق', 'Close') + '</button>' +
               '</div>';
             document.body.appendChild(wrap);
             wrap.querySelector('#sharePreviewImg').src = url;
             wrap.querySelector('#sharePreviewDl').href = url;
+            const sb = wrap.querySelector('#sharePreviewShare');
+            let canShareFiles = false;
+            try {
+              canShareFiles = !!(blob && typeof File !== 'undefined' && navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: 'image/png' })] }));
+            } catch (e) { canShareFiles = false; }
+            if (sb) {
+              if (canShareFiles) {
+                sb.addEventListener('click', function () {
+                  const f = new File([blob], name, { type: 'image/png' });
+                  navigator.share({ files: [f], title: tok.symbol }).catch(function () {});
+                });
+              } else { sb.remove(); }
+            }
             wrap.querySelector('#sharePreviewClose').addEventListener('click', function () { wrap.remove(); });
             wrap.addEventListener('click', function (e) { if (e.target === wrap) wrap.remove(); });
           };
-          const done = function () {
-            cv.toBlob(function (blob) {
-              if (!blob) { notify(X('تعذّر تجهيز الصورة.', 'Could not prepare the image.')); return; }
-              const url = URL.createObjectURL(blob);
-              const file = (typeof File !== 'undefined') ? new File([blob], name, { type: 'image/png' }) : null;
-              const download = function () {
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = name;
-                document.body.appendChild(a);
-                a.click();
-                setTimeout(function () { document.body.removeChild(a); }, 1500);
-                showImage(url);
-              };
-              if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-                navigator.share({ files: [file], title: tok.symbol })
-                  .then(function () { setTimeout(function () { URL.revokeObjectURL(url); }, 5000); })
-                  .catch(function () { download(); });
-                return;
-              }
-              download();
-            }, 'image/png');
+          const finish = function (blob) {
+            if (!blob) { if (!silent) notify(X('تعذّر تجهيز الصورة.', 'Could not prepare the image.')); return; }
+            const url = URL.createObjectURL(blob);
+            CARD_CACHE[key] = { blob: blob, url: url, at: Date.now() };
+            if (!silent) showImage(url, blob);
           };
           const src = LOGOS[tok.id];
           if (src) {
@@ -3023,11 +3046,11 @@
               g.beginPath(); g.arc(tcx, tcy, tr, 0, Math.PI * 2); g.closePath(); g.clip();
               g.drawImage(im, tcx - tr, tcy - tr, tr * 2, tr * 2);
               g.restore();
-              done();
+              cv.toBlob(finish, 'image/png');
             };
-            im.onerror = function () { done(); };
+            im.onerror = function () { cv.toBlob(finish, 'image/png'); };
             im.src = src;
-          } else { done(); }
+          } else { cv.toBlob(finish, 'image/png'); }
         }
         function renderModal() {
           if (!state.selectedTokenId) return '';
@@ -3552,6 +3575,12 @@
               const cur = TOKENS.find(function (item) { return item.id === shareProjectBtn.getAttribute('data-share-id'); });
               if (cur) shareTokenCard(cur);
             });
+            const warmCur = TOKENS.find(function (item) { return item.id === shareProjectBtn.getAttribute('data-share-id'); });
+            if (warmCur) {
+              const w = function () { warmShareCard(warmCur); };
+              if (window.requestIdleCallback) requestIdleCallback(w, { timeout: 1500 });
+              else setTimeout(w, 500);
+            }
           }
           const copyProjectBtn = document.getElementById('copyProjectBtn');
           if (copyProjectBtn) {
