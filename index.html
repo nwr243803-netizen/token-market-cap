@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" data-theme="blue">
+<html lang="ar" dir="rtl" data-theme="emerald">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -1476,9 +1476,9 @@
         }
         /* ---- Accent theme picker (v12) ---- */
         const THEMES = [
+          { id: 'emerald', color: '#0f9d68', ar: 'أخضر', en: 'Green' },
           { id: 'blue', color: '#2563eb', ar: 'أزرق', en: 'Blue' },
           { id: 'purple', color: '#713d92', ar: 'موف', en: 'Purple' },
-          { id: 'emerald', color: '#0f9d68', ar: 'أخضر', en: 'Green' },
           { id: 'amber', color: '#c2570a', ar: 'برتقالي', en: 'Orange' }
         ];
         function applyTheme() {
@@ -1690,7 +1690,7 @@
           piUser: null,
           piBusy: false,
           darkMode: false,
-          theme: (function () { try { var v = localStorage.getItem('tmc_theme_v1'); return (v === 'blue' || v === 'purple' || v === 'emerald' || v === 'amber') ? v : 'blue'; } catch (_) { return 'blue'; } })(),
+          theme: (function () { try { var v = localStorage.getItem('tmc_theme_v1'); return (v === 'blue' || v === 'purple' || v === 'emerald' || v === 'amber') ? v : 'emerald'; } catch (_) { return 'blue'; } })(),
           newAlertText: '',
           toast: '',
           favorites: loadFavorites(),
@@ -2572,10 +2572,7 @@
 
               ${card(8, X('مصادر رسمية فقط + أمان', 'Official sources only + safety'),
                 X('البيانات هنا مستمدة من محفظة Pi وLaunchpad. المصدر الرسمي الوحيد هو minepi.com. لا تشارك عبارة الاسترداد أو كلمة المرور أبداً، وتجاهل أي روابط أو أرقام من حسابات غير موثقة.', 'Data here is derived from the Pi wallet and Launchpad. The only official source is minepi.com. Never share your recovery phrase or password, and ignore links or numbers from unverified accounts.'),
-                '<div class="mt-2 flex flex-wrap gap-2">' +
-                  '<a href="https://minepi.com/blog/launchpad-update-flow/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Pi Launchpad</a>' +
-                  '<a href="https://minepi.com/" target="_blank" rel="noopener" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#f4ecf9] text-[#713d92]">Pi Network</a>' +
-                '</div>', true)}
+                ''  , true)}
             </div>`;
         }
 
