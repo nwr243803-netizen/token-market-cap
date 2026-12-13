@@ -1351,6 +1351,14 @@
             if (d.price > 0) tok.price = liveFmtPrice(d.price) + ' Test-Pi';
           } else { tok.liqNum = 0; tok.liquidity = '—'; tok.price = '—'; }
           if (/^LP Pool: /.test(tok.launchpadPool || '')) tok.launchpadPool = 'LP Pool: ' + tok.liquidity;
+          if (d.price > 0 && tok.launchPrice) {
+            const lp0 = parseFloat(tok.launchPrice);
+            if (lp0 > 0) {
+              const pct = (d.price / lp0 - 1) * 100;
+              tok.changePct = pct;
+              tok.change = (pct >= 0 ? '+' : '') + pct.toFixed(1) + '% · All';
+            }
+          }
           if (d.price > 0) recordHistoryPoint(tok.id, d.price);
         }
         function applyLiveCache() {
