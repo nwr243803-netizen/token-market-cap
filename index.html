@@ -845,6 +845,8 @@
             rows.push({ c: c, st: st });
           });
           let score = Math.round(60 + 40 * net / total);
+          const _launched = /Pioneers/.test(String(tok.pioneers));
+          if (!_launched) score = Math.min(score, 60);
           const nameRow = rows.filter(function (x) { return x.c.key === 'name'; })[0];
           if (nameRow && nameRow.st === false) score = Math.min(score, 30);
           score = Math.max(0, Math.min(100, score));
@@ -904,7 +906,8 @@
         function renderPiIndex() {
           const isAr = state.lang === 'ar';
           const ix = piIndex();
-          const avg = Math.round(TOKENS.reduce(function (a, x) { return a + ratingOf(x).score; }, 0) / TOKENS.length);
+          const _ts = TOKENS.reduce(function (a, x) { return Math.max(a, x.liveTs || 0); }, 0);
+          const updTxt = _ts ? new Date(_ts).toLocaleTimeString(isAr ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : '—';
           const valTxt = ix.val === null ? '—' : (ix.val >= 0 ? '+' : '') + ix.val.toFixed(1) + '%';
           const stat = function (v, l) { return '<div class="rounded-2xl p-2.5 text-center" style="background:rgba(255,255,255,.13)"><div class="font-black text-base">' + v + '</div><div class="text-[11px]" style="opacity:.8">' + l + '</div></div>'; };
           return `
@@ -921,7 +924,7 @@
               <div class="grid grid-cols-3 gap-2 mt-4">
                 ${stat(TOKENS.length, X('مشروع', 'Projects'))}
                 ${stat(launchpadIds().length, X('إطلاق Launchpad', 'Launchpad'))}
-                ${stat(avg + '/100', X('متوسط التقييم', 'Avg rating'))}
+                ${stat('<span dir="ltr">' + updTxt + '</span>', X('آخر تحديث', 'Updated'))}
               </div>
             </div>`;
         }
@@ -1358,6 +1361,9 @@
               tok.changePct = pct;
               tok.change = (pct >= 0 ? '+' : '') + pct.toFixed(1) + '% · All';
             }
+          } else {
+            tok.changePct = null;
+            tok.change = '—';
           }
           if (d.price > 0) recordHistoryPoint(tok.id, d.price);
         }
@@ -1860,7 +1866,7 @@
             searchScan: 'ابحث عن رمز أو مشروع للفحص الفوري...',
             noMatches: 'لا توجد نتائج مطابقة للبحث أو الفلتر الحالي.',
             liqLabel: 'السيولة / العمق',
-            scoreLabel: 'تقييم المشروع',
+            scoreLabel: 'تغطية البيانات',
             nextUnlock: 'فك القفل التالي:',
             detailsBtn: 'التفاصيل',
             scanTitle: 'فحص المشروع وتقييمه',
@@ -3806,6 +3812,7 @@
         });
 
         applyLiveCache();
+        try { TOKENS.forEach(function (t) { if (!t.liveTs) t.price = '\u2014'; }); } catch (_) {}
         render();
         refreshLive();
         setInterval(refreshLive, 300000);
