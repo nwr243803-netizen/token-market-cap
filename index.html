@@ -1511,6 +1511,7 @@
           if (!Object.prototype.hasOwnProperty.call(tok, 'domainStatic')) tok.domainStatic = tok.domain;
           // home_domain is free text set by the issuer: accept it only if it is a plain hostname (it is printed into the page)
           tok.domain = (tok.homeDomain && /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\.[a-z]{2,}$/.test(tok.homeDomain)) ? tok.homeDomain : tok.domainStatic;
+          fetchTomlLogo(tok);
           if (d.pools > 0 && d.native > 0) {
             tok.liqNum = d.native; tok.liquidity = liveFmtAmt(d.native) + ' Test-Pi';
             if (d.price > 0) tok.price = liveFmtPrice(d.price) + ' Test-Pi';
@@ -1579,6 +1580,47 @@
         }
         function addedSave() {
           try { localStorage.setItem(ADDED_KEY, JSON.stringify(ADDED)); } catch (_) {}
+        }
+        // Approved discovery assets become part of the curated list automatically.
+        function mergeAddedIntoTokens() {
+          Object.keys(ADDED).forEach(function (k) {
+            const parts = String(k).split(':');
+            const code = parts[0], issuer = parts[1];
+            if (!code || !issuer) return;
+            let exists = false;
+            Object.keys(LIVE_MAP).forEach(function (id) {
+              const pr = LIVE_MAP[id];
+              if (pr && pr[0] === code && pr[1] === issuer) exists = true;
+            });
+            if (exists) return;
+            const id = 'disc_' + code.toLowerCase().replace(/[^a-z0-9]/g, '') + '_' + String(issuer).slice(-4).toLowerCase();
+            LIVE_MAP[id] = [code, issuer];
+            TOKENS.push({
+              id: id,
+              name: code,
+              symbol: code,
+              domain: '',
+              category: 'Auto-discovered',
+              price: '\u2014',
+              change: '\u2014',
+              liquidity: '\u2014',
+              committed: '\u2014',
+              pioneers: '\u2014',
+              launchpadPool: '',
+              riskAr: '\u063a\u064a\u0631 \u0645\u062a\u062d\u0642\u0642 (\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u062e\u062a\u0628\u0627\u0631\u064a\u0629)',
+              riskEn: 'Not verified (test data)',
+              nextUnlockDate: '',
+              unlockAmount: '',
+              artType: 'generic',
+              summaryAr: '\u0623\u0635\u0644 \u0638\u0647\u0631 \u0639\u0644\u0649 Testnet \u0648\u0627\u062a\u0636\u0627\u0641 \u0628\u0639\u062f \u0645\u0631\u0627\u062c\u0639\u0629.',
+              summaryEn: 'Asset discovered on Testnet and approved after review.',
+              chartPoints: [],
+              allocation: [],
+              checksAr: [],
+              checksEn: [],
+              autoDiscovered: true
+            });
+          });
         }
         function isAppAdmin() {
           const u = state.piUser && state.piUser.username ? state.piUser.username : '';
@@ -2497,9 +2539,67 @@
             });
           } catch (_) {}
         })();
+        function badgeHue(str) {
+          let h = 0;
+          const t = String(str || '');
+          for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 360;
+          return h;
+        }
+        const REMOTE_LOGO = {};
+        const REMOTE_TRIED = {};
+        function tomlImageFor(txt, code) {
+          try {
+            const want = String(code || '').toUpperCase();
+            const blocks = String(txt).split('[[CURRENCIES]]').slice(1);
+            for (let i = 0; i < blocks.length; i++) {
+              const b = blocks[i];
+              const mc = /code\s*=\s*"([^"]+)"/.exec(b);
+              const mi = /image\s*=\s*"([^"]+)"/.exec(b);
+              if (mc && mi && mc[1].toUpperCase() === want) {
+                const u = mi[1].trim();
+                if (/^https:\/\/[^\s"']+$/i.test(u)) return u;
+              }
+            }
+          } catch (_) {}
+          return null;
+        }
+        async function fetchTomlLogo(tok) {
+          try {
+            const host = String((tok && (tok.homeDomain || tok.domain)) || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+            if (!host || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return;
+            if (REMOTE_TRIED[tok.id] && Date.now() - REMOTE_TRIED[tok.id] < 6 * 3600 * 1000) return;
+            REMOTE_TRIED[tok.id] = Date.now();
+            const res = await fetch('https://' + host + '/.well-known/pi.toml', { mode: 'cors', cache: 'force-cache' });
+            if (!res.ok) return;
+            const img = tomlImageFor(await res.text(), tok.symbol);
+            if (!img) return;
+            REMOTE_LOGO[tok.id] = img;
+            if (typeof render === 'function') render();
+          } catch (_) {}
+        }
+        window.__logoNext = function (img) {
+          try {
+            const chain = JSON.parse(decodeURIComponent(img.getAttribute('data-chain') || '[]'));
+            const i = parseInt(img.getAttribute('data-i') || '0', 10) + 1;
+            if (i < chain.length) { img.setAttribute('data-i', String(i)); img.src = chain[i]; return; }
+          } catch (_) {}
+          img.style.display = 'none';
+        };
         function renderTokenBadge(token, sizeClass) {
-          const src = LOGOS[token.id];
-          return `<div class="${sizeClass || 'w-11 h-11'} rounded-full overflow-hidden shrink-0 flex items-center justify-center" style="${src ? '' : 'background:#d6d1d8'}">${src ? `<img src="${src}" alt="" class="w-full h-full object-cover">` : ''}</div>`;
+          const size = sizeClass || 'w-11 h-11';
+          const sym = String(token.symbol || token.name || '?');
+          const initials = sym.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
+          const hue = badgeHue(sym);
+          const fs = size.indexOf('w-6') === 0 ? '8px' : size.indexOf('w-7') === 0 ? '9px' : size.indexOf('w-8') === 0 ? '10px' : size.indexOf('w-9') === 0 ? '11px' : '13px';
+          const host = String(token.homeDomain || token.domain || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '').trim();
+          const chain = [];
+          if (LOGOS[token.id]) chain.push(LOGOS[token.id]);
+          if (REMOTE_LOGO[token.id]) chain.push(REMOTE_LOGO[token.id]);
+          if (host && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) chain.push('https://icons.duckduckgo.com/ip3/' + host + '.ico');
+          const img = chain.length
+            ? `<img src="${escapeAttr(chain[0])}" data-chain="${escapeAttr(encodeURIComponent(JSON.stringify(chain)))}" data-i="0" alt="" loading="lazy" class="absolute inset-0 w-full h-full object-cover" style="display:none" onload="this.style.display='block'" onerror="window.__logoNext(this)">`
+            : '';
+          return `<div class="${size} rounded-full overflow-hidden shrink-0 relative flex items-center justify-center font-black" style="background:hsl(${hue} 62% 42%);color:#fff;font-size:${fs};letter-spacing:.02em"><span style="line-height:1">${initials}</span>${img}</div>`;
         }
         function renderTokenBadgeOld(token, sizeClass) {
           return `
@@ -3847,7 +3947,9 @@
               if (!k) return;
               ADDED[k] = Date.now();
               addedSave();
+              mergeAddedIntoTokens();
               render();
+              refreshLive();
               notify(X('اتضاف ✓', 'Added ✓'));
             });
           });
@@ -4181,6 +4283,7 @@
 
         addedLoad();
         discLoad();
+        mergeAddedIntoTokens();
         applyLiveCache();
         try { TOKENS.forEach(function (t) { if (!t.liveTs) t.price = '\u2014'; }); } catch (_) {}
         render();
