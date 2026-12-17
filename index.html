@@ -3903,8 +3903,10 @@
                 notify(X('افتح التطبيق من داخل Pi Browser لتسجيل الدخول.', 'Open this app inside Pi Browser to sign in.'));
                 return;
               }
-              if (state.piBusy) return;
+              if (state.piBusy && state.piBusySince && Date.now() - state.piBusySince < 8000) return;
               state.piBusy = true;
+              state.piBusySince = Date.now();
+              try { render(); } catch (_) {}
               (async function () {
                 try {
                   if (!piReady) {
@@ -3918,7 +3920,10 @@
                 }
                 try {
                   // Only the 'username' scope is requested: this app does not take payments.
-                  const auth = await window.Pi.authenticate(['username'], function () { /* no payments in this app */ });
+                  const auth = await Promise.race([
+                    window.Pi.authenticate(['username'], function () { /* no payments in this app */ }),
+                    new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, 12000); })
+                  ]);
                   state.piBusy = false;
                   state.piUser = { username: String((auth && auth.user && auth.user.username) || ''), uid: String((auth && auth.user && auth.user.uid) || '') };
                   state.piToken = String((auth && auth.accessToken) || '');
@@ -4337,11 +4342,12 @@
         function piSilentRefresh() {
           if (typeof window.Pi === 'undefined' || state.piAuthP) return;
           state.piAuthP = (async function () {
-            state.piBusy = true;
-            try { render(); } catch (_) {}
             try {
               if (!piReady) { await window.Pi.init({ version: '2.0' }); piReady = true; }
-              const auth = await window.Pi.authenticate(['username'], function () {});
+              const auth = await Promise.race([
+                window.Pi.authenticate(['username'], function () {}),
+                new Promise(function (_, rej) { setTimeout(function () { rej(new Error('SILENT_TIMEOUT')); }, 8000); })
+              ]);
               const u = { username: String((auth && auth.user && auth.user.username) || ''), uid: String((auth && auth.user && auth.user.uid) || '') };
               if (u.username) {
                 state.piUser = u;
@@ -4350,8 +4356,6 @@
                 render();
               }
             } catch (e) { /* keep the saved username; token will be retried on next open */ }
-            state.piBusy = false;
-            try { render(); } catch (_) {}
             state.piAuthP = null;
           })();
         }
