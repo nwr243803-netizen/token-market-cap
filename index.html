@@ -2586,6 +2586,11 @@
           const host = String((tok && (tok.homeDomain || tok.domain)) || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
           return (host && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) ? host : null;
         }
+        let __logoTimer = null;
+        function scheduleLogoRender() {
+          if (__logoTimer) return;
+          __logoTimer = setTimeout(function () { __logoTimer = null; try { if (typeof render === 'function') render(); } catch (_) {} }, 700);
+        }
         async function fetchTomlLogo(tok) {
           try {
             const host = tomlHostOf(tok);
@@ -2598,7 +2603,7 @@
               const img = map[String(t.symbol || '').toUpperCase()];
               if (img && REMOTE_LOGO[t.id] !== img) { REMOTE_LOGO[t.id] = img; changed = true; }
             });
-            if (changed && typeof render === 'function') render();
+            if (changed) scheduleLogoRender();
           } catch (_) {}
         }
         window.__logoNext = function (img) {
@@ -3785,7 +3790,7 @@
                   <button id="darkModeBtn" type="button" class="w-7 h-7 shrink-0 rounded-xl text-sm font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center" title="${state.darkMode ? tx.lightMode : tx.darkMode}">${state.darkMode ? '☀' : '☾'}</button>
                   <button id="themeBtn" type="button" aria-label="${tx.theme}" title="${tx.theme}" class="w-7 h-7 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center"><span class="flex items-center justify-center w-3.5 h-3.5 rounded-full bg-white"><span class="block w-2 h-2 rounded-full" style="background:${(THEMES.filter(function (x) { return x.id === state.theme; })[0] || THEMES[0]).color}"></span></span></button>
                   <button id="langMenuBtn" type="button" aria-label="Language" class="w-7 h-7 shrink-0 rounded-xl text-sm bg-white/15 hover:bg-white/25 border border-white/25 text-white transition flex items-center justify-center">🌐</button>
-                  <button id="piAuthBtn" type="button" class="px-2 py-1.5 whitespace-nowrap truncate max-w-[95px] rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('<bdi dir="ltr">@' + escapeHtml(state.piUser.username) + '</bdi>') : tx.piSignIn}</button>
+                  <button id="piAuthBtn" type="button" class="px-2 py-1.5 whitespace-nowrap truncate max-w-[95px] rounded-xl text-xs font-extrabold transition ${state.piUser ? 'bg-emerald-500 text-white' : 'bg-amber-300 hover:bg-amber-200 text-[#3a2250]'}">${state.piUser ? ('<bdi dir="ltr">@' + escapeHtml(state.piUser.username) + '</bdi>') : (state.piBusy ? '…' : tx.piSignIn)}</button>
                 </div>
               </div>
             </header>
@@ -4327,6 +4332,8 @@
         function piSilentRefresh() {
           if (typeof window.Pi === 'undefined' || state.piAuthP) return;
           state.piAuthP = (async function () {
+            state.piBusy = true;
+            try { render(); } catch (_) {}
             try {
               if (!piReady) { await window.Pi.init({ version: '2.0' }); piReady = true; }
               const auth = await window.Pi.authenticate(['username'], function () {});
@@ -4338,6 +4345,8 @@
                 render();
               }
             } catch (e) { /* keep the saved username; token will be retried on next open */ }
+            state.piBusy = false;
+            try { render(); } catch (_) {}
             state.piAuthP = null;
           })();
         }
@@ -4347,11 +4356,16 @@
         applyLiveCache();
         try { TOKENS.forEach(function (t) { if (!t.liveTs) t.price = '\u2014'; }); } catch (_) {}
         render();
-        refreshLive();
-        setInterval(refreshLive, 300000);
-        if (Date.now() - DISC_TS > 6 * 60 * 60 * 1000) discRefresh();
         // Inside Pi Browser the user is already a Pioneer: sign in automatically (one-time Pi permission prompt).
+        // Start it BEFORE the live-data storm so the sign-in prompt is not starved by dozens of API calls.
         piSilentRefresh();
+        setTimeout(function () {
+          try {
+            refreshLive();
+            setInterval(refreshLive, 300000);
+            if (Date.now() - DISC_TS > 6 * 60 * 60 * 1000) discRefresh();
+          } catch (_) {}
+        }, 1800);
       } catch (err) {
         const root = document.getElementById('app');
         if (root) {
