@@ -2563,18 +2563,41 @@
           } catch (_) {}
           return null;
         }
+        const TOML_MAP = {};
+        const TOML_TS = {};
+        async function fetchTomlMap(host) {
+          if (TOML_TS[host] && Date.now() - TOML_TS[host] < 6 * 3600 * 1000) return TOML_MAP[host] || null;
+          TOML_TS[host] = Date.now();
+          try {
+            const res = await fetch('https://' + host + '/.well-known/pi.toml', { mode: 'cors' });
+            if (!res.ok) return null;
+            const map = {};
+            String(await res.text()).split('[[CURRENCIES]]').slice(1).forEach(function (b) {
+              const mc = /code\s*=\s*"([^"]+)"/.exec(b);
+              const mi = /image\s*=\s*"([^"]+)"/.exec(b);
+              if (mc && mi && /^https:\/\/[^\s"']+$/i.test(mi[1].trim())) map[mc[1].trim().toUpperCase()] = mi[1].trim();
+            });
+            TOML_MAP[host] = map;
+            return map;
+          } catch (_) { return null; }
+        }
+        function tomlHostOf(tok) {
+          const host = String((tok && (tok.homeDomain || tok.domain)) || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+          return (host && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) ? host : null;
+        }
         async function fetchTomlLogo(tok) {
           try {
-            const host = String((tok && (tok.homeDomain || tok.domain)) || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
-            if (!host || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) return;
-            if (REMOTE_TRIED[tok.id] && Date.now() - REMOTE_TRIED[tok.id] < 6 * 3600 * 1000) return;
-            REMOTE_TRIED[tok.id] = Date.now();
-            const res = await fetch('https://' + host + '/.well-known/pi.toml', { mode: 'cors', cache: 'force-cache' });
-            if (!res.ok) return;
-            const img = tomlImageFor(await res.text(), tok.symbol);
-            if (!img) return;
-            REMOTE_LOGO[tok.id] = img;
-            if (typeof render === 'function') render();
+            const host = tomlHostOf(tok);
+            if (!host) return;
+            const map = await fetchTomlMap(host);
+            if (!map) return;
+            let changed = false;
+            TOKENS.forEach(function (t) {
+              if (tomlHostOf(t) !== host) return;
+              const img = map[String(t.symbol || '').toUpperCase()];
+              if (img && REMOTE_LOGO[t.id] !== img) { REMOTE_LOGO[t.id] = img; changed = true; }
+            });
+            if (changed && typeof render === 'function') render();
           } catch (_) {}
         }
         window.__logoNext = function (img) {
@@ -3854,10 +3877,11 @@
             });
           }
 
-          const piAuthBtn = document.getElementById('piAuthBtn');
-          if (piAuthBtn) {
-            piAuthBtn.addEventListener('click', function () {
-              const ar = state.lang === 'ar';
+          // Delegated so the handler survives re-renders (render() replaces the header DOM).
+          document.addEventListener('click', function (ev) {
+            const btn = ev.target && ev.target.closest ? ev.target.closest('#piAuthBtn') : null;
+            if (!btn) return;
+            {
               if (state.piUser) {
                 state.piUser = null; state.piToken = '';
                 notify(X('تم تسجيل الخروج من التطبيق.', 'Signed out of the app.'));
@@ -3869,24 +3893,32 @@
               }
               if (state.piBusy) return;
               state.piBusy = true;
-              try {
-                if (!piReady) { window.Pi.init({ version: '2.0', sandbox: PI_SANDBOX }); piReady = true; }
-              } catch (_) {}
-              // Only the 'username' scope is requested: this app does not take payments.
-              window.Pi.authenticate(['username'], function () { /* no payments in this app */ })
-                .then(function (auth) {
+              (async function () {
+                try {
+                  if (!piReady) {
+                    await window.Pi.init({ version: '2.0' });
+                    piReady = true;
+                  }
+                } catch (e) {
+                  state.piBusy = false;
+                  notify('init: ' + String((e && (e.message || e.code)) || e || 'unknown'));
+                  return;
+                }
+                try {
+                  // Only the 'username' scope is requested: this app does not take payments.
+                  const auth = await window.Pi.authenticate(['username'], function () { /* no payments in this app */ });
                   state.piBusy = false;
                   state.piUser = { username: String((auth && auth.user && auth.user.username) || ''), uid: String((auth && auth.user && auth.user.uid) || '') };
                   state.piToken = String((auth && auth.accessToken) || '');
                   render();
                   notify(X('تم تسجيل الدخول بحساب Pi.', 'Signed in with Pi.'));
-                })
-                .catch(function () {
+                } catch (e) {
                   state.piBusy = false;
-                  notify(X('لم يكتمل تسجيل الدخول.', 'Sign-in was not completed.'));
-                });
-            });
-          }
+                  notify('auth: ' + String((e && (e.message || e.code)) || e || 'unknown'));
+                }
+              })();
+            }
+          });
 
           document.querySelectorAll('.nav-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
