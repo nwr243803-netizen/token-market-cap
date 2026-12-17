@@ -2595,9 +2595,12 @@
           const chain = [];
           if (LOGOS[token.id]) chain.push(LOGOS[token.id]);
           if (REMOTE_LOGO[token.id]) chain.push(REMOTE_LOGO[token.id]);
-          if (host && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) chain.push('https://icons.duckduckgo.com/ip3/' + host + '.ico');
+          if (host && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) {
+            chain.push('https://' + host + '/favicon.ico');
+            chain.push('https://icons.duckduckgo.com/ip3/' + host + '.ico');
+          }
           const img = chain.length
-            ? `<img src="${escapeAttr(chain[0])}" data-chain="${escapeAttr(encodeURIComponent(JSON.stringify(chain)))}" data-i="0" alt="" loading="lazy" class="absolute inset-0 w-full h-full object-cover" style="display:none" onload="this.style.display='block'" onerror="window.__logoNext(this)">`
+            ? `<img src="${escapeAttr(chain[0])}" data-chain="${escapeAttr(encodeURIComponent(JSON.stringify(chain)))}" data-i="0" alt="" class="absolute inset-0 w-full h-full object-cover" style="display:none" onload="this.style.display='block'" onerror="window.__logoNext(this)">`
             : '';
           return `<div class="${size} rounded-full overflow-hidden shrink-0 relative flex items-center justify-center font-black" style="background:hsl(${hue} 62% 42%);color:#fff;font-size:${fs};letter-spacing:.02em"><span style="line-height:1">${initials}</span>${img}</div>`;
         }
