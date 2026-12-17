@@ -1257,7 +1257,11 @@
         const COMMUNITY_API = 'https://rolnitgizenaurttbjzv.supabase.co/functions/v1/community';
         function commApiOn() { return !!COMMUNITY_API; }
         async function commCall(payload) {
-          try { if (!state.piToken && state.piAuthP) await state.piAuthP; } catch (_) {}
+          try {
+            if (!state.piToken && state.piAuthP) {
+              await Promise.race([state.piAuthP, new Promise(function (r) { setTimeout(r, 2500); })]);
+            }
+          } catch (_) {}
           const body = Object.assign({ token: state.piToken || '' }, payload);
           const timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('TIMEOUT')); }, 15000); });
           const req = fetch(COMMUNITY_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
@@ -1282,6 +1286,7 @@
             });
             state.commRatings = j.ratings || {};
             state.commErr = '';
+            try { localStorage.setItem('tmc_comm_cache_v1', JSON.stringify({ ts: Date.now(), token: state.commToken, posts: state.commPosts, ratings: state.commRatings })); } catch (_) {}
           } catch (e) { state.commErr = commErrText(e); }
           render();
         }
@@ -4352,6 +4357,10 @@
         }
         addedLoad();
         discLoad();
+        try {
+          const cc = JSON.parse(localStorage.getItem('tmc_comm_cache_v1') || 'null');
+          if (cc && Array.isArray(cc.posts)) { state.commPosts = cc.posts; state.commRatings = cc.ratings || {}; state.commCacheTs = cc.ts || 0; }
+        } catch (_) {}
         mergeAddedIntoTokens();
         applyLiveCache();
         try { TOKENS.forEach(function (t) { if (!t.liveTs) t.price = '\u2014'; }); } catch (_) {}
