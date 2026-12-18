@@ -1213,12 +1213,13 @@
           const L = state.live;
           const total = Object.keys(LIVE_MAP).length;
           const withLive = TOKENS.filter(function (x) { return x.liveTs; }).length;
-          const rows = [
+          const piRows = (window.__piLog || []).slice(-8).map(function (l) { return [true, l]; });
+          const rows = piRows.concat([
             [typeof window.Pi !== 'undefined', X('Pi SDK متاح (التطبيق مفتوح داخل Pi Browser)', 'Pi SDK available (running inside Pi Browser)')],
             [!!state.piUser, state.piUser ? ((X('مسجّل دخول: @', 'Signed in: @')) + state.piUser.username) : (X('غير مسجّل دخول', 'Not signed in'))],
             [withLive > 0, (X('مشاريع ببيانات حية: ', 'Projects with live data: ')) + withLive + '/' + total],
             [L.ok > 0 && L.fail === 0, (X('آخر تحديث: نجح ', 'Last run: ok ')) + L.ok + (X(' · فشل ', ' · failed ')) + L.fail]
-          ];
+          ]);
           if (L.lastErr) rows.push([false, (X('آخر خطأ: ', 'Last error: ')) + L.lastErr]);
           if (L.failed && L.failed.length) rows.push([false, (X('فشل: ', 'Failed: ')) + L.failed.join(', ')]);
           rows.push([true, 'UA: ' + String(navigator.userAgent).slice(0, 110)]);
@@ -1256,18 +1257,34 @@
         // =====================================================================
         const COMMUNITY_API = 'https://rolnitgizenaurttbjzv.supabase.co/functions/v1/community';
         function commApiOn() { return !!COMMUNITY_API; }
-        async function commCall(payload) {
+        async function commCall(payload, _retried) {
+          // Writing actions wait (up to 2.5 min) for Pi to finish signing in; the public list only waits 2.5 s.
+          const needsAuth = !!(payload && payload.action && payload.action !== 'list');
           try {
             if (!state.piToken && state.piAuthP) {
-              await Promise.race([state.piAuthP, new Promise(function (r) { setTimeout(r, 2500); })]);
+              if (needsAuth) { try { notify(X('جارٍ تأكيد تسجيل دخولك مع Pi… قد يستغرق بعض الوقت.', 'Confirming your Pi sign-in… this can take a while.')); } catch (_) {} }
+              await Promise.race([state.piAuthP, new Promise(function (r) { setTimeout(r, needsAuth ? 150000 : 2500); })]);
             }
           } catch (_) {}
-          const body = Object.assign({ token: state.piToken || '' }, payload);
+          const sentToken = state.piToken || '';
+          const body = Object.assign({ token: sentToken }, payload);
           const timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('TIMEOUT')); }, 15000); });
           const req = fetch(COMMUNITY_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
             return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
           });
-          return Promise.race([req, timeout]);
+          try {
+            return await Promise.race([req, timeout]);
+          } catch (e) {
+            // Saved token expired: sign in again once, then retry the same call.
+            if (e && e.message === 'unauthorized' && sentToken && !_retried && typeof window.__piRefresh === 'function') {
+              state.piToken = '';
+              try { localStorage.removeItem('tmc_pitok_v1'); } catch (_) {}
+              window.__piRefresh();
+              try { if (state.piAuthP) await Promise.race([state.piAuthP, new Promise(function (r) { setTimeout(r, 150000); })]); } catch (_) {}
+              if (state.piToken) return commCall(payload, true);
+            }
+            throw e;
+          }
         }
         function commErrText(e) {
           const isAr = state.lang === 'ar', m = (e && e.message) || '';
@@ -1276,7 +1293,7 @@
           if (m === 'invalid') return X('التعليق غير صالح.', 'Invalid comment.');
           return X('تعذّر الاتصال بخادم المجتمع.', 'Could not reach the community server.');
         }
-        function commHandleErr(e) { if (e && e.message === 'unauthorized') { state.piToken = ''; state.piUser = null; try { localStorage.removeItem('tmc_piuser_v1'); } catch (_) {} } notify(commErrText(e)); }
+        function commHandleErr(e) { if (e && e.message === 'unauthorized') { state.piToken = ''; state.piUser = null; try { localStorage.removeItem('tmc_piuser_v1'); localStorage.removeItem('tmc_pitok_v1'); } catch (_) {} } notify(commErrText(e)); }
         async function commLoad() {
           if (!commApiOn()) return;
           try {
@@ -1368,7 +1385,7 @@
                   </div>` : `<p class="text-xs text-[#1c1b1f] leading-relaxed" style="white-space:pre-wrap">${escapeHtml(p.text)}</p>`}
                   ${p.edited ? `<div class="text-[10px] text-[#88828c]">${X('معدَّل', 'edited')}</div>` : ''}
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] text-[#88828c]">${new Date(p.ts).toLocaleDateString(LOCALE[state.lang] || 'en-US')}</span>
+                    <span class="text-[11px] text-[#88828c]">${new Date(p.ts).toLocaleDateString(LOCALE[state.lang] || 'en-US') + ' · ' + new Date(p.ts).toLocaleTimeString(LOCALE[state.lang] || 'en-US', { hour: '2-digit', minute: '2-digit' })}</span>
                     <div class="flex items-center gap-1.5">
                       <button type="button" data-post-id="${escapeAttr(p.id)}" class="comm-like px-2.5 py-1 rounded-lg text-[11px] font-bold ${liked ? 'bg-[#713d92] text-white' : 'bg-[#f4ecf9] text-[#5a2f76]'}">👍 ${commApiOn() ? (p.likeCount || 0) : p.likes.length}</button>
                       ${mineP ? `<button type="button" data-post-id="${escapeAttr(p.id)}" class="comm-edit px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#f4ecf9] text-[#5a2f76]">${X('تعديل', 'Edit')}</button><button type="button" data-post-id="${escapeAttr(p.id)}" class="comm-del px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-50 text-red-700">${X('حذف', 'Delete')}</button>` : (commApiOn() ? `<button type="button" data-post-id="${escapeAttr(p.id)}" class="comm-report px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#f4f3f5] text-[#88828c]">${X('إبلاغ', 'Report')}</button>` : '')}
@@ -2070,7 +2087,31 @@
 
         // Set to true only while testing in the Pi sandbox; false for the published app.
         const PI_SANDBOX = false;
+        // --- Pi auth timing log (shows in diagnostics mode) ---
+        window.__piLog = [];
+        function piMark(tag) {
+          try {
+            if (!window.__piT0) window.__piT0 = Date.now();
+            window.__piLog.push(((Date.now() - window.__piT0) / 1000).toFixed(1) + 's ' + tag);
+            if (window.__piLog.length > 40) window.__piLog.shift();
+          } catch (_) {}
+        }
+        piMark('page-start');
         let piReady = false;
+        // Apply a Pi auth result whenever it arrives (even if the UI already stopped waiting) and cache it.
+        function piApplyAuth(auth, announce) {
+          const u = { username: String((auth && auth.user && auth.user.username) || ''), uid: String((auth && auth.user && auth.user.uid) || '') };
+          if (!u.username) return;
+          state.piUser = u;
+          state.piToken = String((auth && auth.accessToken) || '');
+          try {
+            localStorage.setItem('tmc_piuser_v1', JSON.stringify(u));
+            if (state.piToken) localStorage.setItem('tmc_pitok_v1', JSON.stringify({ t: state.piToken, ts: Date.now() }));
+          } catch (_) {}
+          try { render(); } catch (_) {}
+          try { if (commApiOn() && (state.guideSub === 'community' || state.toolSubTab === 'community')) commLoad(); } catch (_) {}
+          if (announce) { try { notify(X('تم تسجيل الدخول بحساب Pi.', 'Signed in with Pi.')); } catch (_) {} }
+        }
 
         function loadUnlockFollows() {
           try { const a = JSON.parse(localStorage.getItem('tmc_unlock_follow_v1')); return Array.isArray(a) ? a : []; } catch (_) { return []; }
@@ -3141,14 +3182,6 @@
             <div class="space-y-3">
               ${block(X('ما هذا التطبيق؟', 'What is this app?'),
                 p(X('أداة لفحص ومقارنة مشاريع Launchpad في منظومة Pi. تعرض الآن بيانات Pi Testnet إلى حين فتح Launchpad الرسمي المتوقع في الربع الأول من 2027. كل الأرقام اختبارية وبلا قيمة مالية، وليست نصيحة استثمارية. التقييم يصف المعلومات المنشورة عن المشروع ولا يضمن أمانه.', 'A tool for scanning and comparing Launchpad projects in the Pi ecosystem. It currently shows Pi Testnet data until the official Launchpad opens, expected in Q1 2027. All numbers are test data with no financial value and are not investment advice. The rating describes the information published about a project; it does not guarantee its safety.')))}
-              ${block(X('من أين تأتي الأرقام؟', 'Where do the numbers come from?'),
-                ul([
-                  X('<b>بيانات مباشرة</b> من واجهة Pi Testnet العامة (api.testnet.minepi.com): السعر وعمق السيولة من مجمّعات السيولة، وعدد الحاملين، وعدد المجمّعات، وعلامات المُصدِر. تتحدث عند فتح التطبيق وكل 5 دقائق. أما نطاق المشروع (home_domain المسجّل على حساب المُصدِر) وقفل الحساب ونسبة أكبر حامل فتُحدَّث كل 6 ساعات. السعر هو Test-Pi مقابل الرمز في المجمّعات، والسيولة هي مجموع Test-Pi في تلك المجمّعات.', '<b>Live data</b> from the public Pi Testnet API (api.testnet.minepi.com): price and liquidity depth from the liquidity pools, holder count, pool count and issuer flags. Updated when the app opens and every 5 minutes. The project domain (home_domain registered on the issuer account), the account lock and the largest-holder share refresh every 6 hours. Price is Test-Pi per token across the pools, and liquidity is the total Test-Pi in those pools.'),
-                  X('<b>بيانات منسوخة</b>: اسم المشروع وجدول التوزيع وفك القفل والتزامات Launchpad، نُسخت من شاشات محفظة Pi وLaunchpad عند إضافة المشروع، وقد تتأخر عن المصدر (والنطاق المكتوب يدوياً يُستخدم فقط إن لم يُقرأ من الشبكة).', '<b>Copied data</b>: project name, allocation, unlock schedule and Launchpad commitments were copied from the Pi Wallet and Launchpad screens when the project was added, and may lag behind the source (the hand-typed domain is only used when it cannot be read from the network).'),
-                  X('<b>تحقق يدوي</b>: الفريق والتوثيق والكود تُسجَّل يدوياً. غير المسجَّل يعني «لم يُتحقق» وليس «غير موجود».', '<b>Manual checks</b>: team, documentation and code are recorded by hand. Not recorded means "not verified", not "does not exist".'),
-                  X('<b>سجل الأسعار</b>: لقطة كل 20 دقيقة تقريباً أثناء استخدامك، تُحفظ على جهازك فقط (حتى 240 نقطة).', '<b>Price history</b>: one snapshot about every 20 minutes while you use the app, stored only on your device (up to 240 points).'),
-                  X('<b>المجتمع</b>: التعليقات تُحفظ على خادم التطبيق وتتطلب تسجيل الدخول بحساب Pi (اسم المستخدم فقط، بلا مدفوعات) وبحد 280 حرفاً.', '<b>Community</b>: comments are stored on the app server and need a Pi sign-in (username only, no payments), with a limit of 280 characters.')
-                ]))}
               ${block(X('كيف يُحسب التقييم؟', 'How is the rating calculated?'),
                 p(XF('لكل معيار وزن. المعيار المطبّق يضيف وزنه، وغير المطبّق يخصمه، وغير المتحقق منه صفر. مجموع الأوزان {t}.', 'Each criterion has a weight. An applied criterion adds its weight, a not-applied one subtracts it, and an unverified one counts zero. The weights add up to {t}.', { t: total })) +
                 '<div class="bg-[#f4f3f5] rounded-xl p-2.5 text-xs text-[#1c1b1f] font-bold" dir="ltr" style="text-align:center">score = 60 + 40 × (net ÷ ' + total + ')</div>' +
@@ -3895,8 +3928,8 @@
             {
               if (state.piUser) {
                 state.piUser = null; state.piToken = '';
-                try { localStorage.removeItem('tmc_piuser_v1'); } catch (_) {}
-                notify(X('تم تسجيل الخروج من التطبيق.', 'Signed out of the app.'));
+              try { localStorage.removeItem('tmc_piuser_v1'); localStorage.removeItem('tmc_pitok_v1'); } catch (_) {}
+              notify(X('تم تسجيل الخروج من التطبيق.', 'Signed out of the app.'));
                 return;
               }
               if (typeof window.Pi === 'undefined') {
@@ -3904,6 +3937,7 @@
                 return;
               }
               if (state.piBusy && state.piBusySince && Date.now() - state.piBusySince < 8000) return;
+              if (state.piAuthP && Date.now() - (state.piAuthSince || 0) < 180000) { notify(X('جارٍ تسجيل الدخول مع Pi… انتظر قليلًا.', 'Still signing in with Pi… please wait.')); return; }
               state.piBusy = true;
               state.piBusySince = Date.now();
               try { render(); } catch (_) {}
@@ -3920,19 +3954,16 @@
                 }
                 try {
                   // Only the 'username' scope is requested: this app does not take payments.
-                  const auth = await Promise.race([
-                    window.Pi.authenticate(['username'], function () { /* no payments in this app */ }),
-                    new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, 12000); })
-                  ]);
+                  const authP = window.Pi.authenticate(['username'], function () { /* no payments in this app */ }).then(function (a) { piApplyAuth(a, true); return a; });
+                  state.piAuthSince = Date.now();
+                  state.piAuthP = authP.catch(function () {}).then(function () { state.piAuthP = null; });
+                  await Promise.race([authP, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, 12000); })]);
                   state.piBusy = false;
-                  state.piUser = { username: String((auth && auth.user && auth.user.username) || ''), uid: String((auth && auth.user && auth.user.uid) || '') };
-                  state.piToken = String((auth && auth.accessToken) || '');
-                  try { localStorage.setItem('tmc_piuser_v1', JSON.stringify(state.piUser)); } catch (_) {}
-                  render();
-                  notify(X('تم تسجيل الدخول بحساب Pi.', 'Signed in with Pi.'));
+                  try { render(); } catch (_) {}
                 } catch (e) {
                   state.piBusy = false;
-                  notify('auth: ' + String((e && (e.message || e.code)) || e || 'unknown'));
+                  if (e && e.message === 'timeout') notify(X('Pi بطيء الآن، سيكتمل تسجيل الدخول تلقائيًا في الخلفية.', 'Pi is slow right now; sign-in will finish in the background.'));
+                  else notify('auth: ' + String((e && (e.message || e.code)) || e || 'unknown'));
                 }
               })();
             }
@@ -4339,26 +4370,27 @@
           const cu = JSON.parse(localStorage.getItem('tmc_piuser_v1') || 'null');
           if (cu && cu.username) state.piUser = { username: String(cu.username), uid: String(cu.uid || '') };
         } catch (_) {}
+        try {
+          const tk = JSON.parse(localStorage.getItem('tmc_pitok_v1') || 'null');
+          if (tk && tk.t && state.piUser && Date.now() - (tk.ts || 0) < 14 * 86400000) state.piToken = String(tk.t);
+        } catch (_) {}
         function piSilentRefresh() {
-          if (typeof window.Pi === 'undefined' || state.piAuthP) return;
+          if (typeof window.Pi === 'undefined') return;
+          if (state.piAuthP && Date.now() - (state.piAuthSince || 0) < 180000) return;
+          state.piAuthSince = Date.now();
           state.piAuthP = (async function () {
+            piMark('silent:start');
             try {
               if (!piReady) { await window.Pi.init({ version: '2.0' }); piReady = true; }
-              const auth = await Promise.race([
-                window.Pi.authenticate(['username'], function () {}),
-                new Promise(function (_, rej) { setTimeout(function () { rej(new Error('SILENT_TIMEOUT')); }, 8000); })
-              ]);
-              const u = { username: String((auth && auth.user && auth.user.username) || ''), uid: String((auth && auth.user && auth.user.uid) || '') };
-              if (u.username) {
-                state.piUser = u;
-                state.piToken = String((auth && auth.accessToken) || '');
-                try { localStorage.setItem('tmc_piuser_v1', JSON.stringify(u)); } catch (_) {}
-                render();
-              }
-            } catch (e) { /* keep the saved username; token will be retried on next open */ }
+              piMark('silent:init-ok');
+              const auth = await window.Pi.authenticate(['username'], function () {});
+              piMark('silent:auth-ok');
+              piApplyAuth(auth, false);
+            } catch (e) { piMark('silent:err ' + String((e && (e.message || e.code)) || e || '')); }
             state.piAuthP = null;
           })();
         }
+        window.__piRefresh = piSilentRefresh;
         addedLoad();
         discLoad();
         try {
