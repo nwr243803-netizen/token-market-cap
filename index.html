@@ -1259,7 +1259,7 @@
         function commApiOn() { return !!COMMUNITY_API; }
         async function commCall(payload, _retried) {
           // Writing actions wait (up to 2.5 min) for Pi to finish signing in; the public list only waits 2.5 s.
-          const needsAuth = !!(payload && payload.action && payload.action !== 'list');
+          const needsAuth = !!(payload && payload.action && payload.action !== 'list' && payload.action !== 'list_assets');
           try {
             if (!state.piToken && state.piAuthP) {
               if (needsAuth) { try { notify(X('جارٍ تأكيد تسجيل دخولك مع Pi… قد يستغرق بعض الوقت.', 'Confirming your Pi sign-in… this can take a while.')); } catch (_) {} }
@@ -1808,6 +1808,27 @@
               autoDiscovered: true
             });
           });
+        }
+        // Assets the admin published for every device (shared list on the server).
+        let assetsBusy = false;
+        async function assetsSync() {
+          if (!commApiOn() || assetsBusy) return;
+          assetsBusy = true;
+          try {
+            const r = await commCall({ action: 'list_assets' });
+            const list = (r && r.assets) || [];
+            let changed = false;
+            list.forEach(function (a) {
+              const k = a && a.key ? String(a.key) : '';
+              if (!k || ADDED[k]) return;
+              ADDED[k] = 1;
+              changed = true;
+            });
+            if (changed) { addedSave(); mergeAddedIntoTokens(); render(); }
+          } catch (_) {
+          } finally {
+            assetsBusy = false;
+          }
         }
         function isAppAdmin() {
           const u = state.piUser && state.piUser.username ? state.piUser.username : '';
@@ -4193,12 +4214,22 @@
             btn.addEventListener('click', function () {
               const k = btn.getAttribute('data-key');
               if (!k) return;
-              ADDED[k] = Date.now();
-              addedSave();
-              mergeAddedIntoTokens();
-              render();
-              refreshLive();
-              notify(X('اتضاف ✓', 'Added ✓'));
+              const parts = String(k).split(':');
+              btn.disabled = true;
+              btn.style.opacity = '0.6';
+              notify(X('بنشر المشروع للكل…', 'Publishing for everyone…'));
+              commCall({ action: 'add_asset', key: k, code: parts[0] || '', issuer: parts[1] || '' }).then(function () {
+                ADDED[k] = Date.now();
+                addedSave();
+                mergeAddedIntoTokens();
+                render();
+                refreshLive();
+                notify(X('اتضاف للكل ✓', 'Added for everyone ✓'));
+              }).catch(function (e) {
+                btn.disabled = false;
+                btn.style.opacity = '';
+                notify(commErrText(e) || X('مش قادر أنشر دلوقتي', 'Could not publish now'));
+              });
             });
           });
 
@@ -4565,12 +4596,16 @@
         addedLoad();
         // Deterministic list for every device: the same seeded assets on first open.
         try {
-          let seedChanged = false;
-          (typeof DISCOVERED_SEED !== 'undefined' ? DISCOVERED_SEED : []).forEach(function (r) {
-            const k = r[0] + ':' + r[1];
-            if (!ADDED[k]) { ADDED[k] = Date.now(); seedChanged = true; }
-          });
-          if (seedChanged) addedSave();
+          // One clean reset: from this version the list is exactly the seeded one, on every device.
+          if (localStorage.getItem('tmc_seed_v1') !== '2') {
+            const nextAdded = {};
+            (typeof DISCOVERED_SEED !== 'undefined' ? DISCOVERED_SEED : []).forEach(function (r) {
+              nextAdded[r[0] + ':' + r[1]] = Date.now();
+            });
+            ADDED = nextAdded;
+            addedSave();
+            localStorage.setItem('tmc_seed_v1', '2');
+          }
         } catch (_) {}
         discLoad();
         try {
@@ -4581,6 +4616,7 @@
         applyLiveCache();
         try { TOKENS.forEach(function (t) { if (!t.liveTs) t.price = '\u2014'; }); } catch (_) {}
         render();
+        assetsSync();
         // Inside Pi Browser the user is already a Pioneer: sign in automatically (one-time Pi permission prompt).
         // Start it BEFORE the live-data storm so the sign-in prompt is not starved by dozens of API calls.
         piSilentRefresh();
@@ -4588,6 +4624,7 @@
           try {
             refreshLive();
             setInterval(refreshLive, 300000);
+            setInterval(assetsSync, 300000);
             if (Date.now() - DISC_TS > 6 * 60 * 60 * 1000) discRefresh();
           } catch (_) {}
         }, 600);
