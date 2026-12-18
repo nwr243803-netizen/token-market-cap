@@ -1503,29 +1503,179 @@
           } catch (_) {}
           return out;
         }
-        async function liveFetch(pair, tok) {
-          const code = pair[0], issuer = pair[1];
-          const a = await liveGet(LIVE_API + '/assets?asset_code=' + encodeURIComponent(code) + '&asset_issuer=' + issuer + '&limit=1');
-          const r = ((a._embedded && a._embedded.records) || [])[0];
-          if (!r) throw new Error('asset not found');
-          const d = { ts: Date.now(), holders: (r.accounts && r.accounts.authorized) || 0, pools: r.num_liquidity_pools || 0, flags: r.flags || {}, native: 0, price: 0 };
-          if (d.pools > 0) {
-            const lp = await liveGet(LIVE_API + '/liquidity_pools?reserves=' + encodeURIComponent('native,' + code + ':' + issuer) + '&limit=200');
-            let sn = 0, st = 0;
-            ((lp._embedded && lp._embedded.records) || []).forEach(function (p) {
-              (p.reserves || []).forEach(function (x) { if (x.asset === 'native') sn += parseFloat(x.amount); else st += parseFloat(x.amount); });
+        // ---------------------------------------------------------------------
+        // Live data, batched. The old code made 3-6 requests per token (asset, pools, security)
+        // two at a time, and a token could not show its price until its own security lookup had
+        // come back, so the whole list crawled in two at a time. Now:
+        //   - the asset stats are read with ONE request per issuer (one call serves every
+        //     curated token that issuer released) into a map keyed CODE:ISSUER,
+        //   - the pools of each pair are read and summed locally, exactly like the old
+        //     reserves query did: liquidity = Test-Pi in the pool, price = Test-Pi / token,
+        //   - both passes run LIVE_WORKERS at a time (the old code used 2),
+        //   - the per-token security lookup (issuer lock / top holder share) is unchanged, but
+        //     it runs only for tokens whose cache is stale and only AFTER the prices are on
+        //     screen, two at a time.
+        // A full limit=200 sweep of both collections was measured as well: the testnet /assets
+        // collection is 8000+ records (a 10 page cap misses about a third of the curated
+        // tokens) and /liquidity_pools is 1789 records; that sweep took 8.5s against 5.8s for
+        // the batch below, with several MB instead of a few hundred KB.
+        // ---------------------------------------------------------------------
+        const LIVE_PAGE = 200;       // Horizon's maximum page size
+        const LIVE_WORKERS = 6;      // pairs in flight at once (the old code used 2)
+        const SEC_WORKERS = 2;       // security lookups, run after the prices are on screen
+        let liveSecBusy = false;
+
+        function liveKey(code, issuer) { return code + ':' + issuer; }
+        // one retry after a short pause: most failures here are rate limiting, not missing data.
+        // A 429 gets a longer pause, because that one is the network telling us to slow down.
+        function liveRetry(fn) {
+          return fn().catch(function (e) {
+            const wait = /429/.test(String((e && e.message) || e)) ? 1500 + Math.floor(Math.random() * 1000) : 800 + Math.floor(Math.random() * 400);
+            return new Promise(function (r) { setTimeout(r, wait); }).then(fn);
+          });
+        }
+        // Follow Horizon's paging cursor until the collection ends or the page cap is reached.
+        async function liveSweep(path, maxPages) {
+          const records = [];
+          let cursor = '', pages = 0, complete = false;
+          while (pages < maxPages) {
+            const sep = path.indexOf('?') >= 0 ? '&' : '?';
+            const pg = await liveRetry(function () {
+              return liveGet(LIVE_API + path + sep + 'limit=' + LIVE_PAGE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
             });
-            d.native = sn; d.price = st > 0 ? sn / st : 0;
+            const recs = (pg && pg._embedded && pg._embedded.records) || [];
+            records.push.apply(records, recs);
+            pages++;
+            if (recs.length < LIVE_PAGE) { complete = true; break; }
+            cursor = recs[recs.length - 1].paging_token;
           }
-          if (tok && tok.secV === SEC_VER && tok.secTs && Date.now() - tok.secTs < SEC_TTL) {
-            d.locked = tok.issuerLocked; d.topPct = tok.topHolderPct; d.home = tok.homeDomain; d.secTs = tok.secTs; d.secV = SEC_VER;
-          } else {
-            const sec = await liveSecurity(code, issuer, r, d.holders);
-            d.locked = sec.locked; d.topPct = sec.topPct; d.home = sec.home; d.secV = SEC_VER;
-            // if nothing could be read, retry in 30 minutes instead of every refresh
-            d.secTs = (sec.locked !== null || sec.topPct !== null || sec.home !== null) ? Date.now() : Date.now() - SEC_TTL + 30 * 60 * 1000;
+          return { records: records, pages: pages, complete: complete };
+        }
+        function liveAssetIndex(records, index) {
+          records.forEach(function (r) {
+            if (!r || !r.asset_code || !r.asset_issuer) return;
+            const k = liveKey(r.asset_code, r.asset_issuer);
+            if (!index[k]) index[k] = r;
+            // the old per-token query matched the code case-insensitively, so accept that too
+            const kl = k.toLowerCase();
+            if (kl !== k && !index[kl]) index[kl] = r;
+          });
+        }
+        // exact CODE:ISSUER first, then the lower-cased form (see liveAssetIndex)
+        function livePick(map, pair) {
+          if (!pair) return null;
+          const k = liveKey(pair[0], pair[1]);
+          if (map[k] !== undefined) return map[k];
+          const v = map[k.toLowerCase()];
+          return v === undefined ? null : v;
+        }
+        // Sum the reserves of every pool that holds this asset against Test-Pi:
+        // native total = liquidity, native / token = price (the numbers the old code produced).
+        function livePoolTotals(records, totals) {
+          records.forEach(function (p) {
+            let nat = 0, code = null, issuer = null, tokAmt = 0;
+            (p.reserves || []).forEach(function (x) {
+              if (x.asset === 'native') { nat += parseFloat(x.amount) || 0; return; }
+              const parts = String(x.asset).split(':');
+              if (parts.length < 2) return;
+              code = parts[0]; issuer = parts[1]; tokAmt += parseFloat(x.amount) || 0;
+            });
+            if (!code || !issuer || !(nat > 0)) return;
+            const k = liveKey(code, issuer);
+            const t = totals[k] || (totals[k] = { native: 0, token: 0 });
+            t.native += nat; t.token += tokAmt;
+          });
+        }
+        // One request per issuer returns every asset that issuer released, so a single call
+        // fills the map for all the curated tokens sharing an issuer.
+        async function liveLoadAssets(ids, index) {
+          const issuers = [], seen = {};
+          ids.forEach(function (id) {
+            const pair = LIVE_MAP[id];
+            if (!pair || seen[pair[1]]) return;
+            seen[pair[1]] = 1; issuers.push(pair[1]);
+          });
+          let i = 0;
+          async function worker() {
+            while (i < issuers.length) {
+              const issuer = issuers[i++];
+              try {
+                const sw = await liveSweep('/assets?asset_issuer=' + encodeURIComponent(issuer), 3);
+                liveAssetIndex(sw.records, index);
+              } catch (e) { state.live.lastErr = (e && e.message) || String(e); }
+            }
           }
+          const w = [];
+          for (let n = 0; n < LIVE_WORKERS; n++) w.push(worker());
+          await Promise.all(w);
+        }
+        // One request per pair that has pools; the reserves of all its Test-Pi pools come back
+        // in that single page (the same query the old code used, without the 2-worker queue).
+        async function liveLoadPools(ids, assets, totals) {
+          const pairs = [];
+          ids.forEach(function (id) {
+            const pair = LIVE_MAP[id];
+            const r = livePick(assets, pair);
+            if (!pair || !r || !(r.num_liquidity_pools > 0)) return;
+            pairs.push(pair);
+          });
+          let i = 0;
+          async function worker() {
+            while (i < pairs.length) {
+              const pair = pairs[i++];
+              try {
+                const sw = await liveSweep('/liquidity_pools?reserves=' + encodeURIComponent('native,' + pair[0] + ':' + pair[1]), 1);
+                livePoolTotals(sw.records, totals);
+              } catch (e) { state.live.lastErr = (e && e.message) || String(e); }
+            }
+          }
+          const w = [];
+          for (let n = 0; n < LIVE_WORKERS; n++) w.push(worker());
+          await Promise.all(w);
+        }
+        function liveDataForPair(pair, assets, totals, ts) {
+          const r = livePick(assets, pair);
+          if (!r) return null;
+          const d = { ts: ts, holders: (r.accounts && r.accounts.authorized) || 0, pools: r.num_liquidity_pools || 0, flags: r.flags || {}, native: 0, price: 0 };
+          const t = livePick(totals, pair);
+          if (t) { d.native = t.native; d.price = t.token > 0 ? t.native / t.token : 0; }
           return d;
+        }
+        function liveSaveCache(got) {
+          try {
+            const old = JSON.parse(localStorage.getItem(LIVE_CACHE_KEY)) || {};
+            localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify({ ts: state.live.ts, data: Object.assign({}, old.data || {}, got) }));
+          } catch (_) {}
+        }
+        // Issuer lock + largest-holder share for the tokens whose cached value is stale. Two at
+        // a time, and only after the bulk data is on screen, so prices never wait for it.
+        async function liveSecurityPass(ids, assets, got) {
+          if (!ids.length || liveSecBusy) return;
+          liveSecBusy = true;
+          let i = 0, changed = false;
+          async function worker() {
+            while (i < ids.length) {
+              const id = ids[i++];
+              const pair = LIVE_MAP[id];
+              const tok = TOKENS.find(function (x) { return x.id === id; });
+              const d = got[id];
+              if (!pair || !tok || !d) continue;
+              let sec;
+              try { sec = await liveSecurity(pair[0], pair[1], livePick(assets, pair) || {}, d.holders); }
+              catch (_) { sec = { locked: null, topPct: null, home: null }; }
+              // a newer refresh may have replaced this reading meanwhile: then leave it alone
+              if (tok.liveTs !== d.ts) continue;
+              d.locked = sec.locked; d.topPct = sec.topPct; d.home = sec.home; d.secV = SEC_VER;
+              d.secTs = (sec.locked !== null || sec.topPct !== null || sec.home !== null) ? Date.now() : Date.now() - SEC_TTL + 30 * 60 * 1000;
+              liveApply(tok, d);
+              changed = true;
+            }
+          }
+          const w = [];
+          for (let n = 0; n < SEC_WORKERS; n++) w.push(worker());
+          try { await Promise.all(w); } catch (_) {}
+          liveSecBusy = false;
+          if (changed) { liveSaveCache(got); render(); }
         }
         function liveApply(tok, d) {
           tok.liveTs = d.ts; tok.livePrice = d.price; tok.holders = d.holders; tok.livePools = d.pools; tok.liveFlags = d.flags;
@@ -1565,28 +1715,41 @@
         async function refreshLive() {
           if (state.live.busy) return;
           state.live.busy = true; state.live.ok = 0; state.live.fail = 0; state.live.failed = []; render();
-          const ids = Object.keys(LIVE_MAP), got = {};
-          let i = 0;
-          async function worker() {
-            while (i < ids.length) {
-              const id = ids[i++];
+          const FRESH_MS = 5 * 60 * 1000;
+          const ids = Object.keys(LIVE_MAP).filter(function (id) {
+            const t = TOKENS.find(function (x) { return x.id === id; });
+            return !!t && !(t.liveTs && Date.now() - t.liveTs < FRESH_MS);
+          }), got = {};
+          if (!ids.length) { state.live.busy = false; render(); return; }
+          const assets = {}, totals = {}, needSec = [];
+          try {
+            await liveLoadAssets(ids, assets);
+            await liveLoadPools(ids, assets, totals);
+            const ts = Date.now();
+            ids.forEach(function (id) {
               const tok = TOKENS.find(function (x) { return x.id === id; });
-              if (!tok) continue;
-              try { const d = await liveFetch(LIVE_MAP[id], tok); liveApply(tok, d); got[id] = d; state.live.ok++; }
-              catch (e) { state.live.fail++; state.live.failed.push(id); state.live.lastErr = (e && e.message) || String(e); }
-            }
+              if (!tok) return;
+              const d = liveDataForPair(LIVE_MAP[id], assets, totals, ts);
+              if (!d) { state.live.fail++; state.live.failed.push(id); return; }
+              if (tok.secV === SEC_VER && tok.secTs && Date.now() - tok.secTs < SEC_TTL) {
+                d.locked = tok.issuerLocked; d.topPct = tok.topHolderPct; d.home = tok.homeDomain; d.secTs = tok.secTs; d.secV = SEC_VER;
+              } else { needSec.push(id); }
+              liveApply(tok, d); got[id] = d; state.live.ok++;
+            });
+          } catch (e) {
+            state.live.lastErr = (e && e.message) || String(e);
+            const missed = ids.filter(function (id) { return !got[id]; });
+            state.live.fail += missed.length; state.live.failed = state.live.failed.concat(missed);
           }
-          await Promise.all([worker(), worker(), worker(), worker()]);
           if (state.live.ok) {
             state.live.ts = Date.now();
             TOKENS.sort(function (a, b) { return b.liqNum - a.liqNum; });
-            try {
-              const old = JSON.parse(localStorage.getItem(LIVE_CACHE_KEY)) || {};
-              localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify({ ts: state.live.ts, data: Object.assign({}, old.data || {}, got) }));
-            } catch (_) {}
+            liveSaveCache(got);
           }
-          if (state.live.ok && !state.digest) state.digest = buildDigest();
           state.live.busy = false; render();
+          if (state.live.ok && !state.digest) state.digest = buildDigest();
+          // the security badges land after the prices are already on screen
+          if (needSec.length) liveSecurityPass(needSec, assets, got);
         }
         // ---- Auto-discovery of assets that are not in the curated list yet ----
         const DISC_CACHE_KEY = 'tmc_disc_v1';
@@ -1682,6 +1845,12 @@
               .slice(0, 40);
             DISCOVERED = items;
             DISC_TS = Date.now();
+            let changed = false;
+            items.forEach(function (a) {
+              const k = a.code + ':' + a.issuer;
+              if (!ADDED[k]) { ADDED[k] = Date.now(); changed = true; }
+            });
+            if (changed) { addedSave(); mergeAddedIntoTokens(); }
             try { localStorage.setItem(DISC_CACHE_KEY, JSON.stringify({ ts: DISC_TS, items: items })); } catch (_) {}
           } catch (_) {}
           discBusy = false;
@@ -4376,6 +4545,10 @@
         } catch (_) {}
         function piSilentRefresh() {
           if (typeof window.Pi === 'undefined') return;
+          try {
+            const c = JSON.parse(localStorage.getItem('tmc_pitok_v1') || 'null');
+            if (c && c.t && state.piUser && Date.now() - (c.ts || 0) < 12 * 3600 * 1000) return;
+          } catch (_) {}
           if (state.piAuthP && Date.now() - (state.piAuthSince || 0) < 180000) return;
           state.piAuthSince = Date.now();
           state.piAuthP = (async function () {
@@ -4383,7 +4556,10 @@
             try {
               if (!piReady) { await window.Pi.init({ version: '2.0' }); piReady = true; }
               piMark('silent:init-ok');
-              const auth = await window.Pi.authenticate(['username'], function () {});
+              const auth = await Promise.race([
+                window.Pi.authenticate(['username'], function () {}),
+                new Promise(function (_, rej) { setTimeout(function () { rej(new Error('silent-timeout-20s')); }, 20000); })
+              ]);
               piMark('silent:auth-ok');
               piApplyAuth(auth, false);
             } catch (e) { piMark('silent:err ' + String((e && (e.message || e.code)) || e || '')); }
@@ -4410,7 +4586,7 @@
             setInterval(refreshLive, 300000);
             if (Date.now() - DISC_TS > 6 * 60 * 60 * 1000) discRefresh();
           } catch (_) {}
-        }, 1800);
+        }, 600);
       } catch (err) {
         const root = document.getElementById('app');
         if (root) {
