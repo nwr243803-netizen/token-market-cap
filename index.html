@@ -4616,18 +4616,26 @@
         applyLiveCache();
         try { TOKENS.forEach(function (t) { if (!t.liveTs) t.price = '\u2014'; }); } catch (_) {}
         render();
-        assetsSync();
-        // Inside Pi Browser the user is already a Pioneer: sign in automatically (one-time Pi permission prompt).
-        // Start it BEFORE the live-data storm so the sign-in prompt is not starved by dozens of API calls.
-        piSilentRefresh();
-        setTimeout(function () {
+        // Sign-in goes first, alone. The Pi bridge needs a free main thread and free network:
+        // every data refresh, discovery sweep and asset sync waits until auth settles (or 12s pass).
+        let heavyStarted = false;
+        function startHeavy() {
+          if (heavyStarted) return;
+          heavyStarted = true;
+          try { assetsSync(); } catch (_) {}
           try {
             refreshLive();
             setInterval(refreshLive, 300000);
             setInterval(assetsSync, 300000);
             if (Date.now() - DISC_TS > 6 * 60 * 60 * 1000) discRefresh();
           } catch (_) {}
-        }, 600);
+        }
+        setTimeout(startHeavy, 12000);
+        try {
+          piSilentRefresh();
+          if (state.piAuthP && state.piAuthP.then) state.piAuthP.then(startHeavy, startHeavy);
+          else startHeavy();
+        } catch (_) { startHeavy(); }
       } catch (err) {
         const root = document.getElementById('app');
         if (root) {
