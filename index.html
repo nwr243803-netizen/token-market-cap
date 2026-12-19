@@ -4129,7 +4129,7 @@
               (async function () {
                 try {
                   if (!piReady) {
-                    await window.Pi.init({ version: '2.0' });
+                    await window.Pi.init({ version: '2.0', sandbox: /(^|\.)sandbox\.minepi\.com$/.test(location.hostname) });
                     piReady = true;
                   }
                 } catch (e) {
@@ -4580,7 +4580,7 @@
           state.piAuthP = (async function () {
             piMark('silent:start');
             try {
-              if (!piReady) { await window.Pi.init({ version: '2.0' }); piReady = true; }
+              if (!piReady) { await window.Pi.init({ version: '2.0', sandbox: /(^|\.)sandbox\.minepi\.com$/.test(location.hostname) }); piReady = true; }
               piMark('silent:init-ok');
               const auth = await Promise.race([
                 window.Pi.authenticate(['username'], function () {}),
