@@ -2338,6 +2338,20 @@
           try { localStorage.setItem('tmc_favs_v1', JSON.stringify(state.favorites)); } catch (_) {}
         }
 
+        const INIT_NET = (function () { try { return localStorage.getItem('tmc_walletnet_v1') === 'mainnet' ? 'mainnet' : 'testnet'; } catch (_) { return 'testnet'; } })();
+        function watchStoreKey(net) { return 'tmc_watch_' + (net === 'mainnet' ? 'mainnet' : 'testnet') + '_v1'; }
+        function loadWatch(net) {
+          try {
+            const raw = localStorage.getItem(watchStoreKey(net)) || (net === 'mainnet' ? null : localStorage.getItem('tmc_watch_v1'));
+            const arr = raw ? JSON.parse(raw) : null;
+            if (!Array.isArray(arr)) return [];
+            return arr.filter(function (w) { return w && /^G[A-Z2-7]{55}$/.test(String(w.addr || '')); }).slice(0, 12);
+          } catch (_) { return []; }
+        }
+        function saveWatch() {
+          try { localStorage.setItem(watchStoreKey(state.walletNet), JSON.stringify(state.watch || [])); } catch (_) {}
+        }
+
         const state = {
           lang: loadLang(),
           activeTab: 'projects',
@@ -2364,6 +2378,18 @@
           commDraft: '',
           commPosts: loadCommPosts(),
           commEdit: null,
+          walletAddr: '',
+          walletAcct: null,
+          walletPay: [],
+          walletBusy: false,
+          walletErr: '',
+          walletNet: INIT_NET,
+          watch: loadWatch(INIT_NET),
+          watchBusy: false,
+          watchTs: 0,
+          whales: [],
+          whalesBusy: false,
+          whalesTs: 0,
           history: (function () { try { var h = JSON.parse(localStorage.getItem('tmc_hist_v1') || '{}'); return (h && typeof h === 'object') ? h : {}; } catch (_) { return {}; } })(),
           piToken: '',
           commRatings: {},
@@ -2402,7 +2428,8 @@
             testBadge: 'بيانات اختبارية',
             testNote: 'جميع البيانات تجريبية (Test-Pi). الأسعار والسيولة وعدد الحاملين بيانات مباشرة من شبكة Pi Testnet، ومتوافقة مع رؤية Product-first وPiRC. الإطلاق الرسمي لـ Launchpad/DEX متوقع Q1 2027. راجع دليل الرائد للمصادر الرسمية.',
             tabProjects: 'المشاريع',
-            tabScanner: 'فحص المشاريع',
+            tabWallet: 'المستكشف',
+            tabScanner: 'فحص',
             tabTools: 'الأدوات',
             tabGuide: 'دليل الرائد',
             searchProj: 'ابحث بالاسم أو الرمز أو النطاق (SLICE, IRRA, ARCH)...',
@@ -2474,6 +2501,7 @@
             testBadge: 'TESTNET / TEST DATA',
             testNote: 'All data is experimental (Test-Pi). Prices, liquidity and holder counts are live data from the Pi Testnet network, aligned with the official Product-first vision and PiRC. Mainnet Launchpad/DEX expected Q1 2027. See the Pioneer Guide for official sources.',
             tabProjects: 'Projects',
+            tabWallet: 'Explorer',
             tabScanner: 'Scan',
             tabTools: 'Tools',
             tabGuide: 'Guide',
@@ -2882,10 +2910,280 @@
               return `<svg viewBox="0 0 24 24" class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
             case 'tools':
               return `<svg viewBox="0 0 24 24" class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
+            case 'wallet':
+              return `<svg viewBox="0 0 24 24" class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="M16 12h5"/><circle cx="16.5" cy="12" r="1"/></svg>`;
             case 'guide':
             default:
               return `<svg viewBox="0 0 24 24" class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
           }
+        }
+
+
+        // =====================================================================
+        // Wallet lookup. Any Pi Testnet address can be opened: balances come from
+        // /accounts/{id} and activity from /accounts/{id}/payments. Values are
+        // estimated in Test-Pi using the same pool prices the rest of the app uses.
+        // =====================================================================
+        function shortAddr(a) {
+          a = String(a || '');
+          return a.length > 12 ? a.slice(0, 4) + '…' + a.slice(-4) : a;
+        }
+        function walletAmt(v) {
+          const n = parseFloat(v);
+          if (!isFinite(n)) return String(v || '');
+          if (n >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+          if (n >= 1) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+          return n.toFixed(4);
+        }
+        function walletPriceMap() {
+          const m = {};
+          TOKENS.forEach(function (tk) {
+            const pair = LIVE_MAP[tk.id];
+            if (!pair) return;
+            m[pair[0] + ':' + pair[1]] = tk;
+          });
+          return m;
+        }
+        function walletApi() {
+          return state.walletNet === 'mainnet' ? 'https://api.mainnet.minepi.com' : 'https://api.testnet.minepi.com';
+        }
+        function walletNetSeg() {
+          return state.walletNet === 'mainnet' ? 'mainnet' : 'testnet';
+        }
+        async function walletLoad(raw) {
+          const addr = String(raw || '').trim().toUpperCase();
+          state.walletErr = '';
+          state.walletAcct = null;
+          state.walletPay = [];
+          if (!/^G[A-Z2-7]{55}$/.test(addr)) {
+            state.walletErr = X('العنوان لازم يبدأ بحرف G وطوله 56 حرف.', 'An address starts with G and is 56 characters long.');
+            render();
+            return;
+          }
+          state.walletAddr = addr;
+          state.walletBusy = true;
+          render();
+          try {
+            state.walletAcct = await liveGet(walletApi() + '/accounts/' + encodeURIComponent(addr));
+            try {
+              const pg = await liveGet(walletApi() + '/accounts/' + encodeURIComponent(addr) + '/payments?order=desc&limit=12');
+              state.walletPay = (pg && pg._embedded && pg._embedded.records) || [];
+            } catch (_) { state.walletPay = []; }
+          } catch (e) {
+            const msg = String((e && (e.message || e.status || e.code)) || e || '');
+            state.walletErr = /404/.test(msg)
+              ? X('المحفظة دي مش موجودة على التست نت.', 'That address is not on Testnet.')
+              : X('مش قادر أجيب بيانات المحفظة دلوقتي.', 'Could not load this wallet right now.');
+          }
+          state.walletBusy = false;
+          render();
+        }
+        async function whalesLoad() {
+          state.whalesBusy = true;
+          render();
+          try {
+            const pg = await liveGet(walletApi() + '/payments?order=desc&limit=200');
+            const recs = (pg && pg._embedded && pg._embedded.records) || [];
+            const map = {};
+            recs.forEach(function (p) {
+              const t2 = String((p && p.type) || '');
+              if (t2 !== 'payment' && t2 !== 'create_account' && t2 !== 'path_payment_strict_send' && t2 !== 'path_payment_strict_receive') return;
+              if (p.asset_code) return;
+              const amt = parseFloat(p.amount) || 0;
+              [p.from, p.to, p.account, p.into].forEach(function (a) {
+                const ad = String(a || '').toUpperCase();
+                if (!/^G[A-Z2-7]{55}$/.test(ad)) return;
+                if (!map[ad]) map[ad] = { addr: ad, n: 0, vol: 0 };
+                map[ad].n += 1;
+                map[ad].vol += amt;
+              });
+            });
+            state.whales = Object.keys(map).map(function (k) { return map[k]; })
+              .sort(function (a, b) { return b.vol - a.vol; })
+              .slice(0, 8);
+            state.whalesTs = Date.now();
+          } catch (e) {
+            state.whales = [];
+          }
+          state.whalesBusy = false;
+          render();
+        }
+        function watchUpsert(addr, bal) {
+          addr = String(addr || '').toUpperCase();
+          if (!/^G[A-Z2-7]{55}$/.test(addr)) return;
+          const rest = (state.watch || []).filter(function (w) { return w.addr !== addr; });
+          state.watch = [{ addr: addr, bal: (bal === undefined ? '' : bal), val: 0, ok: true }].concat(rest).slice(0, 12);
+          saveWatch();
+        }
+        async function watchRefreshOne(w) {
+          const out = Object.assign({}, w);
+          try {
+            const a = await liveGet(walletApi() + '/accounts/' + encodeURIComponent(w.addr));
+            const pm = walletPriceMap();
+            let total = 0;
+            let native = 0;
+            (a.balances || []).forEach(function (b) {
+              const isN = b.asset_type === 'native';
+              const bal = parseFloat(b.balance) || 0;
+              if (isN) { native = bal; total += bal; return; }
+              const tk = pm[(b.asset_code || '?') + ':' + (b.asset_issuer || '')];
+              const pr = tk ? tokPriceNum(tk) : 0;
+              if (pr > 0) total += bal * pr;
+            });
+            out.bal = native;
+            out.val = total;
+            out.ok = true;
+          } catch (e) {
+            out.ok = false;
+          }
+          return out;
+        }
+        async function watchRefreshAll() {
+          if (!(state.watch || []).length) return;
+          state.watchBusy = true;
+          render();
+          const out = [];
+          for (let i = 0; i < state.watch.length; i++) out.push(await watchRefreshOne(state.watch[i]));
+          state.watch = out;
+          state.watchBusy = false;
+          state.watchTs = Date.now();
+          saveWatch();
+          render();
+        }
+        function walletPayLine(p, addr) {
+          const dt = String(p.created_at || '').slice(0, 10);
+          const code = p.asset_code || 'π';
+          const amt = walletAmt(p.amount || p.starting_balance || '');
+          if (p.type === 'create_account') return X('أنشأت محفظة ' + shortAddr(p.account), 'Created wallet ' + shortAddr(p.account)) + ' · ' + dt;
+          if (p.type === 'account_merge') return X('دمجت المحفظة في ' + shortAddr(p.into), 'Merged into ' + shortAddr(p.into)) + ' · ' + dt;
+          if (p.type === 'payment' || p.type === 'path_payment_strict_send' || p.type === 'path_payment_strict_receive') {
+            const head = p.to === addr
+              ? X('استلمت ', 'Received ') + amt + ' ' + code + X(' من ', ' from ') + shortAddr(p.from)
+              : X('بعتّ ', 'Sent ') + amt + ' ' + code + X(' لـ ', ' to ') + shortAddr(p.to);
+            return head + ' · ' + dt;
+          }
+          return String(p.type || '') + ' · ' + dt;
+        }
+        function renderWalletView() {
+          const tx = t();
+          const acct = state.walletAcct;
+          const inWatch = (state.watch || []).some(function (w) { return w.addr === state.walletAddr; });
+          const pm = walletPriceMap();
+          let total = 0;
+          let rows = '';
+          if (acct) {
+            const bals = (acct.balances || []).slice().sort(function (a, b) {
+              return (parseFloat(b.balance) || 0) - (parseFloat(a.balance) || 0);
+            });
+            bals.forEach(function (b) {
+              const native = b.asset_type === 'native';
+              const code = native ? 'π' : (b.asset_code || '?');
+              const iss = native ? '' : (b.asset_issuer || '');
+              const tk = native ? null : pm[code + ':' + iss];
+              const bal = parseFloat(b.balance) || 0;
+              const pr = tk ? tokPriceNum(tk) : 0;
+              const val = native ? bal : (pr > 0 ? bal * pr : 0);
+              if (val > 0) total += val;
+              rows += '<div class="flex items-center justify-between gap-3 py-2.5 border-t border-[#e9e6ec]">' +
+                '<div class="min-w-0">' +
+                  '<div class="text-sm font-extrabold text-[#1c1b1f]">' + escapeHtml(code) + '</div>' +
+                  '<div class="text-[11px] text-[#88828c] truncate">' + (native ? X('العملة الأصلية', 'Native asset') : (tk ? escapeHtml(tk.name) : X('توكن غير مدرج', 'Unlisted token'))) + '</div>' +
+                '</div>' +
+                '<div class="text-end shrink-0">' +
+                  '<div class="text-sm font-extrabold">' + liveFmtPrice(bal) + '</div>' +
+                  '<div class="text-[11px] text-[#88828c]">' + ((!native && val > 0) ? '≈ ' + liveFmtPrice(val) + ' π' : '—') + '</div>' +
+                '</div>' +
+              '</div>';
+            });
+          }
+          let acts = '';
+          if (acct) {
+            (state.walletPay || []).forEach(function (p) {
+              const money = (p.type === 'payment' || p.type === 'path_payment_strict_send' || p.type === 'path_payment_strict_receive');
+              const out = money && p.from === state.walletAddr;
+              const cls = money ? (out ? 'text-rose-700' : 'text-emerald-700') : 'text-[#3a2250]';
+              const lineTxt = escapeHtml(walletPayLine(p, state.walletAddr));
+              const txHash = String(p.transaction_hash || '');
+              acts += txHash
+                ? '<a href="https://blockexplorer.minepi.com/' + walletNetSeg() + '/transactions/' + encodeURIComponent(txHash) + '" target="_blank" rel="noopener" class="flex items-start justify-between gap-2 py-2.5 border-t border-[#e9e6ec] text-xs leading-relaxed ' + cls + '"><span class="min-w-0">' + lineTxt + '</span><span class="shrink-0 text-[10px] text-[#713d92] font-extrabold" dir="ltr">↗</span></a>'
+                : '<div class="py-2.5 border-t border-[#e9e6ec] text-xs leading-relaxed ' + cls + '">' + lineTxt + '</div>';
+            });
+          }
+          let whaleRows = '';
+          (state.whales || []).forEach(function (w, wi) {
+            whaleRows += '<div class="flex items-center justify-between gap-2 py-2.5 border-t border-[#e9e6ec]">' +
+              '<button type="button" data-whale-open="' + escapeHtml(w.addr) + '" class="text-start min-w-0 flex-1">' +
+                '<div class="text-xs font-extrabold text-[#1c1b1f]" dir="ltr">' + (wi + 1) + '. ' + escapeHtml(shortAddr(w.addr)) + '</div>' +
+                '<div class="text-[11px] text-[#88828c]">' + escapeHtml(walletAmt(w.vol)) + ' π · ' + w.n + ' ' + X('حركة', 'txs') + '</div>' +
+              '</button>' +
+              '<button type="button" data-whale-add="' + escapeHtml(w.addr) + '" class="shrink-0 w-7 h-7 rounded-full bg-[#f4f3f5] text-[#713d92] text-base font-black">+</button>' +
+            '</div>';
+          });
+          let watchRows = '';
+          (state.watch || []).forEach(function (w) {
+            const hasBal = (w.bal !== undefined && w.bal !== null && w.bal !== '');
+            const balTxt = hasBal ? walletAmt(w.bal) + ' π' : '—';
+            const valTxt = (w.val && w.val > 0) ? '≈ ' + liveFmtPrice(w.val) + ' π' : '';
+            watchRows += '<div class="flex items-center justify-between gap-2 py-2.5 border-t border-[#e9e6ec]">' +
+              '<button type="button" data-watch-open="' + escapeHtml(w.addr) + '" class="text-start min-w-0 flex-1">' +
+                '<div class="text-xs font-extrabold text-[#1c1b1f]" dir="ltr">' + escapeHtml(shortAddr(w.addr)) + '</div>' +
+                '<div class="text-[11px] text-[#88828c]">' + (w.ok === false ? X('مش قادر أقراها دلوقتي', 'Could not read it now') : (valTxt || X('دوس تشوف التفاصيل', 'Tap for details'))) + '</div>' +
+              '</button>' +
+              '<div class="text-end shrink-0"><div class="text-sm font-extrabold" dir="ltr">' + escapeHtml(balTxt) + '</div></div>' +
+              '<button type="button" data-watch-del="' + escapeHtml(w.addr) + '" class="shrink-0 w-7 h-7 rounded-full bg-[#f4f3f5] text-[#88828c] text-sm font-black">×</button>' +
+            '</div>';
+          });
+          return `
+            <div class="pi-card p-4 space-y-3">
+              <h3 class="text-sm font-extrabold text-[#1c1b1f]">${X('مستكشف المحافظ', 'Wallet Explorer')}</h3>
+              <div class="flex gap-1 p-1 rounded-xl bg-[#f4f3f5]">
+                <button type="button" data-net="testnet" class="flex-1 rounded-lg py-1.5 text-xs font-extrabold ${state.walletNet === 'mainnet' ? 'text-[#88828c]' : 'bg-[#713d92] text-white shadow-sm'}">${X('تيست نت', 'Testnet')}</button>
+                <button type="button" data-net="mainnet" class="flex-1 rounded-lg py-1.5 text-xs font-extrabold ${state.walletNet === 'mainnet' ? 'bg-[#713d92] text-white shadow-sm' : 'text-[#88828c]'}">${X('ماين نت', 'Mainnet')}</button>
+              </div>
+              ${state.walletNet === 'mainnet' ? `<div class="text-[11px] text-[#88828c] leading-relaxed">${X('على الماين نت بتشوف أرصدة π الحقيقية. أسعار التوكنز متاحة على التست نت بس.', 'On Mainnet you see real π balances. Token prices are only available on Testnet.')}</div>` : ''}
+              <p class="text-xs text-[#88828c] leading-relaxed">${X('حط عنوان محفظة Pi وشوف أرصدتها وقيمتها وآخر حركاتها، واحفظه في المراقبة ترجعله في أي وقت. الشبكة عامة، فأي عنوان تقدر تشوفه.', 'Paste a Pi wallet address to see its holdings, value and recent activity, and save it to your watchlist. The chain is public, so any address works.')}</p>
+              <input id="walletAddrInput" dir="ltr" value="${escapeHtml(state.walletAddr)}" placeholder="G..." class="w-full rounded-xl border border-[#e9e6ec] px-3 py-2 text-sm font-bold text-[#1c1b1f] bg-white" />
+              <button id="walletLoadBtn" type="button" class="w-full rounded-xl py-2.5 text-sm font-extrabold bg-[#713d92] text-white">${state.walletBusy ? X('بجيب البيانات…', 'Loading…') : X('اعرض المحفظة', 'Show wallet')}</button>
+              ${acct ? (inWatch
+                ? `<div class="w-full text-center rounded-xl py-2.5 text-sm font-extrabold bg-[#f4f3f5] text-[#5a2f76] border border-[#e9e6ec]">${X('موجودة في المراقبة ✓', 'In your watchlist ✓')}</div>`
+                : `<button id="watchAddBtn" type="button" class="w-full rounded-xl py-2.5 text-sm font-extrabold bg-white text-[#713d92] border border-[#713d92]">${X('أضفها للمراقبة', 'Add to watchlist')}</button>`) : ''}
+              ${state.walletErr ? `<div class="rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-bold px-3 py-2">${escapeHtml(state.walletErr)}</div>` : ''}
+            </div>
+            ${acct ? `
+            <div class="pi-card p-4">
+              <div class="flex items-baseline justify-between gap-3">
+                <h3 class="text-sm font-extrabold text-[#1c1b1f]">${X('قيمة المحفظة', 'Portfolio value')}</h3>
+                <span class="text-[11px] text-[#88828c]" dir="ltr">${escapeHtml(shortAddr(state.walletAddr))}</span>
+              </div>
+              <div class="text-2xl font-black text-[#713d92] mt-1" dir="ltr">≈ ${liveFmtPrice(total)} π</div>
+              <div class="text-[11px] text-[#88828c] mt-1">${state.walletNet === 'mainnet' ? X('قيمة التوكنز المدرجة متاحة على التست نت بس، فالكارت هنا بيحسب رصيد π.', 'Listed-token values are only available on Testnet, so this counts π only.') : X('الأسعار محسوبة من بولز التست نت.', 'Prices are estimated from Testnet pools.')}</div>
+              <div class="mt-3">
+                <div class="text-xs font-extrabold text-[#5a2f76] mb-1">${X('الأرصدة', 'Holdings')}</div>
+                ${rows || `<div class="text-xs text-[#88828c] py-2">${X('مفيش أرصدة في المحفظة دي.', 'No balances in this wallet.')}</div>`}
+              </div>
+            </div>
+            <div class="pi-card p-4">
+              <div class="text-xs font-extrabold text-[#5a2f76] mb-1">${X('آخر الحركات', 'Recent activity')}</div>
+              ${acts || `<div class="text-xs text-[#88828c] py-2">${X('مفيش حركات حديثة.', 'No recent activity.')}</div>`}
+            </div>
+            ` : ''}
+            <div class="pi-card p-4">
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="text-sm font-extrabold text-[#1c1b1f]">${X('المراقبة', 'Watchlist')}</h3>
+                ${(state.watch || []).length ? `<button id="watchRefreshBtn" type="button" class="text-[11px] font-extrabold text-[#713d92] px-2 py-1 rounded-lg border border-[#e9e6ec]">${state.watchBusy ? X('بحدّث…', 'Refreshing…') : X('تحديث', 'Refresh')}</button>` : ''}
+              </div>
+              <p class="text-xs text-[#88828c] leading-relaxed mt-1">${X('العناوين اللي بتراقبها محفوظة على جهازك. دوس على أي واحدة تشوف تفاصيلها.', 'Addresses you track are saved on this device. Tap one to open it.')}</p>
+              ${watchRows || `<div class="text-xs text-[#88828c] py-2">${X('لسه مفيش عناوين. افتح محفظة ودوس «أضفها للمراقبة».', 'No addresses yet. Open a wallet and tap "Add to watchlist".')}</div>`}
+            </div>
+            <div class="pi-card p-4">
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="text-sm font-extrabold text-[#1c1b1f]">${X('محافظ الحيتان', 'Whale wallets')}</h3>
+                <button id="whalesRefreshBtn" type="button" class="text-[11px] font-extrabold text-[#713d92] px-2 py-1 rounded-lg border border-[#e9e6ec]">${state.whalesBusy ? X('بمسح الشبكة…', 'Scanning…') : X('تحديث', 'Refresh')}</button>
+              </div>
+              <p class="text-xs text-[#88828c] leading-relaxed mt-1">${X('أكبر العناوين حركة في آخر 200 عملية على الشبكة، مرتبة بحجم الحركة. دوس على أي واحد تشوف محفظته، أو + تحفظه في المراقبة.', 'The biggest movers across the last 200 network operations, ranked by volume. Tap one to open it, or + to save it.')}</p>
+              ${whaleRows || `<div class="text-xs text-[#88828c] py-2">${state.whalesBusy ? X('بمسح الشبكة…', 'Scanning the network…') : X('دوس تحديث وأنا أجيبهم.', 'Tap refresh and I will pull them.')}</div>`}
+            </div>
+          `;
         }
 
         function renderPriceChart(points) {
@@ -4029,6 +4327,7 @@
               ${state.activeTab === 'projects' ? renderProjectsView() : ''}
               ${state.activeTab === 'scanner' ? renderScannerView() : ''}
               ${state.activeTab === 'tools' ? renderToolsView() : ''}
+              ${state.activeTab === 'wallet' ? renderWalletView() : ''}
               ${state.activeTab === 'guide' ? renderGuideView() : ''}
             </main>
 
@@ -4039,7 +4338,7 @@
             ${state.themeMenu ? renderThemeMenu() : ''}
 
             <nav class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-[#e9e6ec] z-30 shadow-lg">
-              <div class="max-w-2xl mx-auto grid grid-cols-4 gap-1 px-2 py-2">
+              <div class="max-w-2xl mx-auto grid grid-cols-5 gap-1 px-2 py-2">
                 <button type="button" data-nav="projects" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-[11px] font-extrabold transition ${state.activeTab === 'projects' ? 'pi-active-pill' : 'text-[#5a2f76] hover:bg-[#f4ecf9]'}">
                   ${renderSmallTabIcon('projects')}
                   <span>${tx.tabProjects}</span>
@@ -4051,6 +4350,10 @@
                 <button type="button" data-nav="tools" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-[11px] font-extrabold transition ${state.activeTab === 'tools' ? 'pi-active-pill' : 'text-[#5a2f76] hover:bg-[#f4ecf9]'}">
                   ${renderSmallTabIcon('tools')}
                   <span>${tx.tabTools}</span>
+                </button>
+                <button type="button" data-nav="wallet" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-[11px] font-extrabold transition ${state.activeTab === 'wallet' ? 'pi-active-pill' : 'text-[#5a2f76] hover:bg-[#f4ecf9]'}">
+                  ${renderSmallTabIcon('wallet')}
+                  <span>${tx.tabWallet}</span>
                 </button>
                 <button type="button" data-nav="guide" class="nav-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-[11px] font-extrabold transition ${state.activeTab === 'guide' ? 'pi-active-pill' : 'text-[#5a2f76] hover:bg-[#f4ecf9]'}">
                   ${renderSmallTabIcon('guide')}
@@ -4154,11 +4457,90 @@
             }
           });
 
+          const walletBtn = document.getElementById('walletLoadBtn');
+          if (walletBtn) walletBtn.addEventListener('click', function () {
+            const inp = document.getElementById('walletAddrInput');
+            walletLoad(inp ? inp.value : '');
+          });
+          const walletInp = document.getElementById('walletAddrInput');
+          if (walletInp) walletInp.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); walletLoad(walletInp.value); }
+          });
+
+          const watchAddBtn = document.getElementById('watchAddBtn');
+          if (watchAddBtn) watchAddBtn.addEventListener('click', function () {
+            const a = state.walletAddr;
+            if (!a) return;
+            let nb = '';
+            ((state.walletAcct && state.walletAcct.balances) || []).forEach(function (b) {
+              if (b.asset_type === 'native') nb = parseFloat(b.balance) || 0;
+            });
+            watchUpsert(a, nb);
+            render();
+            notify(X('ضفناها للمراقبة.', 'Added to your watchlist.'));
+          });
+          document.querySelectorAll('[data-watch-open]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              walletLoad(b.getAttribute('data-watch-open'));
+              window.scrollTo(0, 0);
+            });
+          });
+          document.querySelectorAll('[data-watch-del]').forEach(function (b) {
+            b.addEventListener('click', function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              const a = b.getAttribute('data-watch-del');
+              state.watch = (state.watch || []).filter(function (w) { return w.addr !== a; });
+              saveWatch();
+              render();
+            });
+          });
+          const watchRefreshBtn = document.getElementById('watchRefreshBtn');
+          if (watchRefreshBtn) watchRefreshBtn.addEventListener('click', function () { watchRefreshAll(); });
+          document.querySelectorAll('[data-net]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              const n = b.getAttribute('data-net');
+              if (n === state.walletNet) return;
+              state.walletNet = (n === 'mainnet') ? 'mainnet' : 'testnet';
+              try { localStorage.setItem('tmc_walletnet_v1', state.walletNet); } catch (_) {}
+              state.watch = loadWatch(state.walletNet);
+              state.walletAcct = null;
+              state.walletPay = [];
+              state.walletErr = '';
+              state.whales = [];
+              state.whalesTs = 0;
+              render();
+              if (state.walletAddr) walletLoad(state.walletAddr);
+              whalesLoad();
+            });
+          });
+          const whalesBtn = document.getElementById('whalesRefreshBtn');
+          if (whalesBtn) whalesBtn.addEventListener('click', function () { whalesLoad(); });
+          document.querySelectorAll('[data-whale-open]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              walletLoad(b.getAttribute('data-whale-open'));
+              window.scrollTo(0, 0);
+            });
+          });
+          document.querySelectorAll('[data-whale-add]').forEach(function (b) {
+            b.addEventListener('click', function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              watchUpsert(b.getAttribute('data-whale-add'), '');
+              render();
+              notify(X('ضفناها للمراقبة.', 'Added to your watchlist.'));
+            });
+          });
+
           document.querySelectorAll('.nav-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
               state.activeTab = btn.getAttribute('data-nav');
               render();
               window.scrollTo(0, 0);
+              if (state.activeTab === 'wallet') {
+                if ((state.watch || []).length && (Date.now() - (state.watchTs || 0) > 60000)) watchRefreshAll();
+                if (!(state.whales || []).length || (Date.now() - (state.whalesTs || 0) > 300000)) whalesLoad();
+              }
             });
           });
 
