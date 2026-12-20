@@ -2117,7 +2117,7 @@
         }
 
         function totalLiquidity() { return TOKENS.reduce(function (a, t) { const v = Number(t.liqNum); return a + (isFinite(v) ? v : 0); }, 0); }
-        function shareOf(tok) { const tot = totalLiquidity(); return tot ? Math.round(tok.liqNum / tot * 1000) / 10 : 0; }
+        function shareOf(tok) { const tot = totalLiquidity(); const v = Number(tok.liqNum); if (!isFinite(v) || !tot) return 0; return Math.round(v / tot * 1000) / 10; }
 
         // ---- Since your last visit ----
         const LASTVISIT_KEY = 'tmc_lastvisit_v1';
