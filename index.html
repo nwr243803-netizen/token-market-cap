@@ -782,6 +782,7 @@
           return /m/i.test(m[2]) ? v * 1e6 : /k/i.test(m[2]) ? v * 1e3 : v;
         }
         function fmtAmt(n) {
+          if (!isFinite(n)) return '—';
           if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
           if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K';
           return String(Math.round(n));
@@ -2115,7 +2116,7 @@
             </div>`;
         }
 
-        function totalLiquidity() { return TOKENS.reduce(function (a, t) { return a + t.liqNum; }, 0); }
+        function totalLiquidity() { return TOKENS.reduce(function (a, t) { const v = Number(t.liqNum); return a + (isFinite(v) ? v : 0); }, 0); }
         function shareOf(tok) { const tot = totalLiquidity(); return tot ? Math.round(tok.liqNum / tot * 1000) / 10 : 0; }
 
         // ---- Since your last visit ----
@@ -3088,6 +3089,7 @@
               const iss = native ? '' : (b.asset_issuer || '');
               const tk = native ? null : pm[code + ':' + iss];
               const bal = parseFloat(b.balance) || 0;
+              if (!native && bal <= 0) return;
               const pr = tk ? tokPriceNum(tk) : 0;
               const val = native ? bal : (pr > 0 ? bal * pr : 0);
               if (val > 0) total += val;
@@ -3107,7 +3109,7 @@
           if (acct) {
             (state.walletPay || []).forEach(function (p) {
               const money = (p.type === 'payment' || p.type === 'path_payment_strict_send' || p.type === 'path_payment_strict_receive');
-              const out = money && p.from === state.walletAddr;
+              const out = money && p.from === state.walletAddr && p.to !== state.walletAddr;
               const cls = money ? (out ? 'text-rose-700' : 'text-emerald-700') : 'text-[#3a2250]';
               const lineTxt = escapeHtml(walletPayLine(p, state.walletAddr));
               const txHash = String(p.transaction_hash || '');
