@@ -2944,6 +2944,13 @@
           });
           return m;
         }
+        function walletClear() {
+          state.walletAddr = '';
+          state.walletAcct = null;
+          state.walletPay = [];
+          state.walletErr = '';
+          render();
+        }
         function walletApi() {
           return state.walletNet === 'mainnet' ? 'https://api.mainnet.minepi.com' : 'https://api.testnet.minepi.com';
         }
@@ -3142,7 +3149,10 @@
               </div>
               ${state.walletNet === 'mainnet' ? `<div class="text-[11px] text-[#88828c] leading-relaxed">${X('على الماين نت بتشوف أرصدة π الحقيقية. أسعار التوكنز متاحة على التست نت بس.', 'On Mainnet you see real π balances. Token prices are only available on Testnet.')}</div>` : ''}
               <p class="text-xs text-[#88828c] leading-relaxed">${X('حط عنوان محفظة Pi وشوف أرصدتها وقيمتها وآخر حركاتها، واحفظه في المراقبة ترجعله في أي وقت. الشبكة عامة، فأي عنوان تقدر تشوفه.', 'Paste a Pi wallet address to see its holdings, value and recent activity, and save it to your watchlist. The chain is public, so any address works.')}</p>
-              <input id="walletAddrInput" dir="ltr" value="${escapeHtml(state.walletAddr)}" placeholder="G..." class="w-full rounded-xl border border-[#e9e6ec] px-3 py-2 text-sm font-bold text-[#1c1b1f] bg-white" />
+              <div class="flex items-center gap-2">
+                <input id="walletAddrInput" dir="ltr" value="${escapeHtml(state.walletAddr)}" placeholder="G..." class="flex-1 min-w-0 rounded-xl border border-[#e9e6ec] px-3 py-2 text-sm font-bold text-[#1c1b1f] bg-white" />
+                ${(state.walletAddr || state.walletAcct) ? `<button id="walletClearBtn" type="button" aria-label="clear" class="shrink-0 w-10 h-10 rounded-xl bg-[#f4f3f5] text-[#5a2f76] text-lg font-black leading-none">×</button>` : ''}
+              </div>
               <button id="walletLoadBtn" type="button" class="w-full rounded-xl py-2.5 text-sm font-extrabold bg-[#713d92] text-white">${state.walletBusy ? X('بجيب البيانات…', 'Loading…') : X('اعرض المحفظة', 'Show wallet')}</button>
               ${acct ? (inWatch
                 ? `<div class="w-full text-center rounded-xl py-2.5 text-sm font-extrabold bg-[#f4f3f5] text-[#5a2f76] border border-[#e9e6ec]">${X('موجودة في المراقبة ✓', 'In your watchlist ✓')}</div>`
@@ -4467,6 +4477,8 @@
             if (e.key === 'Enter') { e.preventDefault(); walletLoad(walletInp.value); }
           });
 
+          const walletClearBtn = document.getElementById('walletClearBtn');
+          if (walletClearBtn) walletClearBtn.addEventListener('click', function () { walletClear(); });
           const watchAddBtn = document.getElementById('watchAddBtn');
           if (watchAddBtn) watchAddBtn.addEventListener('click', function () {
             const a = state.walletAddr;
