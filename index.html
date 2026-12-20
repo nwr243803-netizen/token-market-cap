@@ -4976,12 +4976,13 @@
             try {
               if (!piReady) { await window.Pi.init({ version: '2.0', sandbox: /(^|\.)sandbox\.minepi\.com$/.test(location.hostname) }); piReady = true; }
               piMark('silent:init-ok');
-              const auth = await Promise.race([
-                window.Pi.authenticate(['username'], function () {}),
-                new Promise(function (_, rej) { setTimeout(function () { rej(new Error('silent-timeout-20s')); }, 20000); })
-              ]);
-              piMark('silent:auth-ok');
-              piApplyAuth(auth, false);
+              const authP = window.Pi.authenticate(['username'], function () {});
+              // Keep Pi's answer however late it arrives: the wait below only decides when we stop
+              // waiting on screen. It never throws the result away, so a slow Pi still gets cached.
+              authP.then(function (a) { piMark('silent:auth-ok'); piApplyAuth(a, false); },
+                         function (e) { piMark('silent:err ' + String((e && (e.message || e.code)) || e || '')); });
+              await Promise.race([authP.catch(function () {}), new Promise(function (r) { setTimeout(r, 20000); })]);
+              piMark('silent:wait-done');
             } catch (e) { piMark('silent:err ' + String((e && (e.message || e.code)) || e || '')); }
             state.piAuthP = null;
           })();
