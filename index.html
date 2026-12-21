@@ -837,7 +837,8 @@
             sorted.map(function (x) { return '<div style="display:flex;gap:6px"><span>' + (x.sev === 'red' ? '🔴' : '🟠') + '</span><span>' + XF(x.ar, x.en, x.v) + '</span></div>'; }).join('') + '</div>';
         }
         const CRITERIA = [
-          { key: 'domain', w: 0, ar: 'نطاق رسمي من منظومة Pi (للمعلومة فقط)', en: 'Official Pi ecosystem domain (info only)', auto: function (t) { return OFFICIAL_DOMAINS.indexOf(t.domain) !== -1; } },
+          { key: 'domain', w: 0, ar: 'نطاق مشترك من منظومة Pi (للمعلومة فقط)', en: 'Shared Pi ecosystem domain (info only)', auto: function (t) { return OFFICIAL_DOMAINS.indexOf(t.domain) !== -1; } },
+          { key: 'owndomain', w: 2, ar: 'نطاق خاص بالمشروع (مش النطاق المشترك)', en: 'Project uses its own domain (not the shared one)', auto: function (t) { const d = String(t.homeDomain || t.domain || '').toLowerCase(); if (!d) return null; if (OFFICIAL_DOMAINS.indexOf(d) !== -1) return null; return true; } },
           { key: 'name', w: 5, ar: 'الاسم لا يطابق أصلاً معروفاً على نطاق غير رسمي', en: 'Name does not match a known asset on an unofficial domain', auto: function (t) { return !(KNOWN_ASSETS.indexOf(t.id) !== -1 && OFFICIAL_DOMAINS.indexOf(t.domain) === -1); } },
           { key: 'liqdata', w: 1, ar: 'بيانات السيولة متاحة', en: 'Liquidity data available', auto: function (t) { return t.liqNum > 0; } },
           { key: 'depth', w: 2, ar: 'عمق سيولة 1M Test-Pi أو أكثر', en: 'Liquidity depth of 1M Test-Pi or more', auto: function (t) { return t.liqNum > 0 ? t.liqNum >= 1e6 : null; } },
@@ -855,7 +856,7 @@
         ];
         function ratingOf(tok) {
           const v = VERIF[tok.id] || {};
-          let net = 0, total = 0, known = 0;
+          let net = 0, total = 0, known = 0, fullTotal = 0;
           const rows = [];
           CRITERIA.forEach(function (c) {
             // Prefer auto detection when available; fall back to manual VERIF
@@ -865,12 +866,13 @@
               if (typeof autoVal === 'boolean') { st = autoVal; src = 'auto'; }
             }
             if (st === null && typeof v[c.key] === 'boolean') { st = v[c.key]; src = 'manual'; }
-            total += c.w;
-            if (st === true) { net += c.w; known++; }
-            else if (st === false) { net -= c.w; known++; }
+            fullTotal += c.w;
+            if (st === true) { net += c.w; total += c.w; known++; }
+            else if (st === false) { net -= c.w; total += c.w; known++; }
             rows.push({ c: c, st: st, src: src });
           });
-          let score = Math.round(60 + 40 * net / total);
+          let score = total > 0 ? Math.round(60 + 40 * net / total) : 60;
+          const insufficient = total === 0 || total < fullTotal * 0.5;
           const raw = score;
           const _launched = /Pioneers/.test(String(tok.pioneers));
           let capLaunch = false, capName = false;
@@ -878,7 +880,7 @@
           const nameRow = rows.filter(function (x) { return x.c.key === 'name'; })[0];
           if (nameRow && nameRow.st === false && score > 30) { score = 30; capName = true; }
           score = Math.max(0, Math.min(100, score));
-          return { score: score, tier: score >= 70 ? 'high' : score >= 50 ? 'mid' : 'low', known: known, rows: rows, net: net, total: total, raw: raw, capLaunch: capLaunch, capName: capName };
+          return { score: score, tier: score >= 70 ? 'high' : score >= 50 ? 'mid' : 'low', known: known, rows: rows, net: net, total: total, fullTotal: fullTotal, insufficient: insufficient, raw: raw, capLaunch: capLaunch, capName: capName };
         }
         function tierLabel(r) {
           const ar = { high: 'تقييم قوي', mid: 'تقييم متوسط', low: 'تقييم ضعيف' };
@@ -904,6 +906,14 @@
               : X('لم يُتحقق منه بعد: صفر نقاط، لا يرفع الدرجة ولا يخفضها.', 'Not verified yet: zero points, it neither raises nor lowers the score.');
           };
           switch (c.key) {
+            case 'owndomain': {
+              const dd = String(tok.homeDomain || tok.domain || '').toLowerCase();
+              if (!dd) return X('المشروع مالوش نطاق مسجّل على حسابه في الشبكة.', 'The project has no domain registered on its network account.');
+              if (st === null) return XF('النطاق {d} هو النطاق المشترك بتاع Testnet، وموجود عند أغلب الرموز، فمش بياخد نقاط ومش بيخصم.', 'The domain {d} is the shared Testnet domain used by most assets, so it neither adds nor deducts points.', { d: dd });
+              const free = /(pages\.dev|vercel\.app|netlify\.app|github\.io|web\.app)$/.test(dd);
+              return XF('النطاق {d} خاص بالمشروع ومش النطاق المشترك.', 'The domain {d} belongs to the project, not the shared one.', { d: dd })
+                + (free ? ' ' + X('ملاحظة: مستضيف مجاني، مش دومين مسجّل باسم المشروع.', 'Note: a free host, not a domain registered to the project.') : '');
+            }
             case 'domain': {
               const chain = tok.homeDomain && tok.domain === tok.homeDomain;
               return (st ? XF('النطاق {d} من النطاقات الرسمية لمنظومة Pi.', 'The domain {d} is an official Pi ecosystem domain.', v)
@@ -943,7 +953,7 @@
                 : X('حساب المُصدِر غير مقفول: صاحبه يستطيع إصدار كمية جديدة من الرمز.', 'The issuer account is not locked: its owner can issue more of this token.');
             case 'concentration':
               v.pct = Number(tok.liqSharePct).toFixed(1);
-              return st === null ? X('لم تُقرأ نسبة السيولة من العرض بعد.', 'The liquidity share of supply has not been read yet.')
+              return st === null ? X('نسبة السيولة من العرض مش متاحة: شبكة Testnet مش بترجّع إجمالي العرض للرمز، وده ناقص لكل الرموز مش للرمز ده بس.', 'The liquidity share of supply is unavailable: the Testnet network does not return the asset total supply, a gap that applies to every asset, not just this one.')
                 : st ? XF('السيولة تمثل {pct}% من إجمالي العرض — العرض موزّع ومتاح للتداول.', 'Liquidity is {pct}% of total supply — the supply is spread out and tradable.', v)
                 : XF('السيولة تمثل {pct}% فقط من إجمالي العرض — أغلب العرض محتجز خارج المجمعات.', 'Liquidity is only {pct}% of total supply — most of the supply sits outside the pools.', v);
             case 'alloc':
@@ -968,7 +978,9 @@
           const sg = r.net > 0 ? '+' : r.net < 0 ? '−' : '';
           let h = '<div class="bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl p-2.5 mt-2 text-[11px] text-[#1c1b1f] leading-relaxed space-y-1">' +
             '<div class="font-bold">' + X('طريقة الحساب', 'How this score is calculated') + '</div>' +
-            '<div><span dir="ltr" style="unicode-bidi:isolate;display:inline-block">60 + 40 × (' + sg + Math.abs(r.net) + ' ÷ ' + r.total + ') = ' + r.raw + '</span></div>';
+            '<div><span dir="ltr" style="unicode-bidi:isolate;display:inline-block">60 + 40 × (' + sg + Math.abs(r.net) + ' ÷ ' + r.total + ') = ' + r.raw + '</span></div>' +
+      '<div>' + XF('المقام بيشيل أوزان المعايير اللي قدرنا نتحقق منها بس: {t} من {f}.', 'The denominator counts only the criteria we could verify: {t} of {f}.', { t: r.total, f: r.fullTotal }) + '</div>' +
+      (r.insufficient ? '<div>⚠️ ' + X('بيانات غير كافية للتقييم — الدرجة مبنية على جزء صغير من المعايير.', 'Not enough data to rate — the score rests on a small part of the criteria.') + '</div>' : '');
           if (r.capLaunch) h += '<div>' + XF('⚠️ سقف 60: المشروع لم يمر على Launchpad، فالدرجة النهائية {s}.', '⚠️ Cap of 60: the project has not been through Launchpad, so the final score is {s}.', { s: r.score }) + '</div>';
           if (r.capName) h += '<div>' + XF('⚠️ سقف 30: الاسم يطابق أصلاً معروفاً على نطاق غير رسمي، فالدرجة النهائية {s}.', '⚠️ Cap of 30: the name matches a known asset on an unofficial domain, so the final score is {s}.', { s: r.score }) + '</div>';
           h += '<button type="button" class="go-method text-[11px] font-extrabold" style="background:none;border:0;padding:0;color:#713d92">' + X('كيف يُحسب التقييم بالتفصيل؟ ›', 'Full methodology ›') + '</button></div>';
@@ -1513,19 +1525,31 @@
         const SEC_TTL = 6 * 3600 * 1000;
         const SEC_VER = 3; // bump when the security fields change, so old caches are refreshed once
         // Issuer-account lock + largest-holder share. Each part fails on its own (stays null = "not verified").
+        async function liveGetRetry(u) {
+          let lastErr = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try { return await liveGet(u); }
+            catch (e) { lastErr = e; await new Promise(function (res) { setTimeout(res, 700); }); }
+          }
+          throw lastErr;
+        }
         async function liveSecurity(code, issuer, r, holders) {
           const out = { locked: null, topPct: null, home: null };
           try {
-            const acc = await liveGet(LIVE_API + '/accounts/' + issuer);
+            const acc = await liveGetRetry(LIVE_API + '/accounts/' + issuer);
             const sg = acc.signers || [];
             out.locked = sg.length > 0 && sg.every(function (x) { return Number(x.weight) === 0; });
             out.home = typeof acc.home_domain === 'string' ? acc.home_domain.trim().toLowerCase() : '';
           } catch (_) {}
           try {
-            const bal = r.balances && r.balances.authorized != null ? parseFloat(r.balances.authorized) : (r.amount != null ? parseFloat(r.amount) : NaN);
-            const lpAmt = parseFloat(r.liquidity_pools_amount || 0);
-            const supply = bal + lpAmt + parseFloat(r.claimable_balances_amount || 0);
-            if (supply > 0) out.liqShare = lpAmt / supply * 100;
+            const balRaw = (r && r.balances && r.balances.authorized != null) ? r.balances.authorized
+              : (r && r.amount != null) ? r.amount
+              : (r && r.total_supply != null) ? r.total_supply
+              : null;
+            const bal = balRaw != null ? parseFloat(balRaw) : NaN;
+            const lpAmt = parseFloat((r && r.liquidity_pools_amount) || 0);
+            const supply = bal + lpAmt + parseFloat((r && r.claimable_balances_amount) || 0) + parseFloat((r && r.contracts_amount) || 0);
+            if (Number.isFinite(supply) && supply > 0) out.liqShare = lpAmt / supply * 100;
             if (supply > 0 && holders > 0 && holders <= 2000) {
               let top = 0, cursor = '', pages = 0, complete = false;
               while (pages < 10) {
@@ -1721,7 +1745,7 @@
         }
         function liveApply(tok, d) {
           tok.liveTs = d.ts; tok.livePrice = d.price; tok.holders = d.holders; tok.livePools = d.pools; tok.liveFlags = d.flags;
-          tok.issuerLocked = typeof d.locked === 'boolean' ? d.locked : null; tok.topHolderPct = typeof d.topPct === 'number' ? d.topPct : null; tok.liqSharePct = typeof d.liqShare === 'number' ? d.liqShare : null; tok.secTs = d.secTs || 0; tok.secV = d.secV || 0;
+          tok.issuerLocked = typeof d.locked === 'boolean' ? d.locked : (typeof tok.issuerLocked === 'boolean' ? tok.issuerLocked : null); tok.topHolderPct = typeof d.topPct === 'number' ? d.topPct : null; tok.liqSharePct = typeof d.liqShare === 'number' ? d.liqShare : (typeof tok.liqSharePct === 'number' ? tok.liqSharePct : null); tok.secTs = d.secTs || 0; tok.secV = d.secV || 0;
           tok.homeDomain = typeof d.home === 'string' ? d.home : null;
           if (!Object.prototype.hasOwnProperty.call(tok, 'domainStatic')) tok.domainStatic = tok.domain;
           // home_domain is free text set by the issuer: accept it only if it is a plain hostname (it is printed into the page)
