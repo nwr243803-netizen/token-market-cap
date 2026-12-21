@@ -833,7 +833,7 @@
           if (compact) {
             return '<div style="' + box + '">🚩 ' + f.length + ' ' + X('علامة تحذير · ', 'warning flag(s) · ') + XF(sorted[0].ar, sorted[0].en, sorted[0].v) + (f.length > 1 ? ' ' + X('(افتح المشروع للباقي)', '(open the project for the rest)') : '') + '</div>';
           }
-          return '<div style="' + box + '"><div style="font-weight:900;margin-bottom:4px">🚩 ' + X('علامات تحذير · منفصلة عن الدرجة', 'Warning flags · separate from the score') + '</div>' +
+          return '<div style="' + box + '"><div style="font-weight:900;margin-bottom:4px">🚩 ' + X('تحذيرات — محسوبة بالسالب في الدرجة تحت', 'Warnings — counted against the score below') + '</div>' +
             sorted.map(function (x) { return '<div style="display:flex;gap:6px"><span>' + (x.sev === 'red' ? '🔴' : '🟠') + '</span><span>' + XF(x.ar, x.en, x.v) + '</span></div>'; }).join('') + '</div>';
         }
         const CRITERIA = [
@@ -846,12 +846,12 @@
           { key: 'pools', w: 1, ar: 'ثلاثة مجمعات سيولة أو أكثر', en: '3+ liquidity pools', auto: function (t) { return t.liveTs ? t.livePools >= 3 : null; } },
           { key: 'noclaw', w: 2, ar: 'المُصدِر لا يملك صلاحية الاسترجاع أو سحب الرصيد', en: 'Issuer has no revoke/clawback authority', auto: function (t) { return t.liveTs ? !(t.liveFlags && (t.liveFlags.auth_revocable || t.liveFlags.auth_clawback_enabled)) : null; } },
           { key: 'locked', w: 2, ar: 'حساب المُصدِر مقفول (لا يستطيع إصدار كمية جديدة)', en: 'Issuer account is locked (cannot mint more)', auto: function (t) { return typeof t.issuerLocked === 'boolean' ? t.issuerLocked : null; } },
-          { key: 'concentration', w: 2, ar: 'لا حامل واحد يملك أكثر من 30% من المعروض', en: 'No single holder owns more than 30% of the supply', auto: function (t) { return typeof t.topHolderPct === 'number' ? t.topHolderPct <= 30 : null; } },
+          { key: 'concentration', w: 2, ar: 'السيولة تمثل 20% أو أكثر من إجمالي العرض (العرض غير محتكر في محفظة واحدة)', en: 'Liquidity is 20% or more of total supply (supply is not hoarded in one wallet)', auto: function (t) { return typeof t.liqSharePct === 'number' ? t.liqSharePct >= 20 : null; } },
           { key: 'alloc', w: 2, ar: 'جدول التوزيع منشور من الفريق', en: 'Allocation published by the team', auto: function (t) { return (t.allocation && t.allocation.length > 0) ? true : null; } },
           { key: 'unlock', w: 2, ar: 'جدول فك القفل منشور', en: 'Unlock schedule published', auto: function (t) { return (t.nextUnlockDate && t.nextUnlockDate !== '—' && t.unlockAmount && t.unlockAmount !== '—') ? true : null; } },
-          { key: 'team', w: 2, ar: 'هوية الفريق معروفة', en: 'Team identity is known' },
-          { key: 'docs', w: 1, ar: 'ورقة بيضاء أو توثيق واضح', en: 'Whitepaper or clear documentation' },
-          { key: 'code', w: 1, ar: 'كود مفتوح أو مراجعة مستقلة', en: 'Open source or independent review' }
+          { key: 'team', w: 0, note: true, ar: 'هوية الفريق معروفة (ملاحظة فقط — لا تدخل في الدرجة)', en: 'Team identity is known (note only — not scored)' },
+          { key: 'docs', w: 0, note: true, ar: 'ورقة بيضاء أو توثيق واضح (ملاحظة فقط — لا تدخل في الدرجة)', en: 'Whitepaper or clear documentation (note only — not scored)' },
+          { key: 'code', w: 0, note: true, ar: 'كود مفتوح أو مراجعة مستقلة (ملاحظة فقط — لا تدخل في الدرجة)', en: 'Open source or independent review (note only — not scored)' }
         ];
         function ratingOf(tok) {
           const v = VERIF[tok.id] || {};
@@ -942,12 +942,10 @@
                 : st ? X('حساب المُصدِر مقفول: لا يوجد مفتاح يوقّع، فلا يمكن إصدار كمية جديدة.', 'The issuer account is locked: no key can sign, so no new supply can be issued.')
                 : X('حساب المُصدِر غير مقفول: صاحبه يستطيع إصدار كمية جديدة من الرمز.', 'The issuer account is not locked: its owner can issue more of this token.');
             case 'concentration':
-              v.pct = Number(tok.topHolderPct).toFixed(1);
-              return st === null ? (!tok.liveTs ? X('لم تصل البيانات المباشرة بعد، فلم تُحسب نسبة أكبر حامل.', 'Live data has not arrived yet, so the largest-holder share was not computed.')
-                : Number(tok.holders) > 2000 ? X('لم تُحسب نسبة أكبر حامل (تُحسب فقط للرموز التي لها 2,000 حامل أو أقل).', 'The largest-holder share was not computed (only done for tokens with 2,000 holders or fewer).')
-                : X('لم تُحسب نسبة أكبر حامل: قائمة الحاملين غير متاحة من واجهة Testnet.', 'The largest-holder share was not computed: the holder list is not available from the Testnet API.'))
-                : st ? XF('أكبر حامل يملك {pct}% من المعروض (30% أو أقل).', 'The largest holder owns {pct}% of the supply (30% or less).', v)
-                : XF('أكبر حامل يملك {pct}% من المعروض (أكثر من 30%).', 'The largest holder owns {pct}% of the supply (more than 30%).', v);
+              v.pct = Number(tok.liqSharePct).toFixed(1);
+              return st === null ? X('لم تُقرأ نسبة السيولة من العرض بعد.', 'The liquidity share of supply has not been read yet.')
+                : st ? XF('السيولة تمثل {pct}% من إجمالي العرض — العرض موزّع ومتاح للتداول.', 'Liquidity is {pct}% of total supply — the supply is spread out and tradable.', v)
+                : XF('السيولة تمثل {pct}% فقط من إجمالي العرض — أغلب العرض محتجز خارج المجمعات.', 'Liquidity is only {pct}% of total supply — most of the supply sits outside the pools.', v);
             case 'alloc':
               v.n = tok.allocation ? tok.allocation.length : 0;
               if (st === true && x.src === 'auto') return XF('الفريق نشر جدول توزيع ({n} بنود).', 'The team published an allocation table ({n} items).', v);
@@ -1022,23 +1020,64 @@
         }
         function renderPiIndex() {
           const isAr = state.lang === 'ar';
-          const ix = piIndex();
           const _ts = TOKENS.reduce(function (a, x) { return Math.max(a, x.liveTs || 0); }, 0);
           const updTxt = _ts ? new Date(_ts).toLocaleTimeString(isAr ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : '—';
-          const valTxt = ix.val === null ? '—' : (ix.val >= 0 ? '+' : '') + ix.val.toFixed(1) + '%';
+          const favs = (state.favorites || []).map(function (id) { return TOKENS.find(function (x) { return x.id === id; }); }).filter(Boolean).slice(0, 8);
+          const withChange = TOKENS.filter(function (x) { return x.changePct !== null; });
+          const useMove = withChange.length >= 4;
+          const up = useMove ? withChange.filter(function (x) { return x.changePct > 0; }).sort(function (a, b) { return b.changePct - a.changePct; }).slice(0, 3) : [];
+          const down = useMove ? withChange.filter(function (x) { return x.changePct < 0; }).sort(function (a, b) { return a.changePct - b.changePct; }).slice(0, 3) : [];
+          const byScore = TOKENS.slice().sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score; });
+          const best = byScore.slice(0, 3);
+          const worst = byScore.slice().reverse().slice(0, 3);
           const stat = function (v, l) { return '<div class="rounded-2xl p-2.5 text-center" style="background:rgba(255,255,255,.13)"><div class="font-black text-base">' + v + '</div><div class="text-[11px]" style="opacity:.8">' + l + '</div></div>'; };
+          const rowMove = function (tok, isUp) {
+            return '<button type="button" data-open-id="' + tok.id + '" class="open-detail-btn w-full flex items-center justify-between gap-2 rounded-xl px-2 py-1.5" style="background:rgba(255,255,255,.13);border:0;box-shadow:none;color:#fff">'
+              + '<span class="font-black text-[11px] truncate" dir="ltr">' + escapeHtml(tok.symbol) + '</span>'
+              + '<span class="font-black text-[11px] shrink-0" dir="ltr" style="color:' + (isUp ? '#9df5c8' : '#ffc9c9') + '">' + (isUp ? '▲' : '▼') + ' ' + escapeHtml(String(tok.change).replace(' · All', '')) + '</span>'
+              + '</button>';
+          };
+          const rowScore = function (tok) {
+            const r = ratingOf(tok);
+            return '<button type="button" data-open-id="' + tok.id + '" class="open-detail-btn w-full flex items-center justify-between gap-2 rounded-xl px-2 py-1.5" style="background:rgba(255,255,255,.13);border:0;box-shadow:none;color:#fff">'
+              + '<span class="font-black text-[11px] truncate" dir="ltr">' + escapeHtml(tok.symbol) + '</span>'
+              + '<span class="font-black text-[11px] shrink-0" dir="ltr">' + r.score + '/100</span>'
+              + '</button>';
+          };
+          const favChip = function (tok) {
+            const r = ratingOf(tok);
+            return '<button type="button" data-open-id="' + tok.id + '" class="open-detail-btn shrink-0 flex flex-col items-start gap-0.5 rounded-xl px-2.5 py-2" style="background:rgba(255,255,255,.15);border:0;box-shadow:none;color:#fff">'
+              + '<span class="font-black text-[11px]" dir="ltr">' + escapeHtml(tok.symbol) + '</span>'
+              + '<span class="text-[10px] font-bold" dir="ltr" style="opacity:.9">' + escapeHtml(String(tok.price).replace(' Test-Pi', '')) + '</span>'
+              + '<span class="text-[10px] font-black flex items-center gap-1"><span style="width:6px;height:6px;border-radius:50%;background:' + tierColor(r) + ';display:inline-block"></span>' + r.score + '/100</span>'
+              + '</button>';
+          };
+          const colHead = function (txt) { return '<div class="text-[11px] font-extrabold mb-1.5" style="opacity:.85">' + txt + '</div>'; };
+          const left = useMove ? up : best;
+          const right = useMove ? down : worst;
+          const leftHead = useMove ? X('أكتر ٣ رابحين', 'Top 3 gainers') : X('أعلى ٣ تقييمًا', 'Top rated');
+          const rightHead = useMove ? X('أكتر ٣ خاسرين', 'Top 3 losers') : X('أدنى ٣ تقييمًا', 'Lowest rated');
+          const rowFn = useMove ? rowMove : rowScore;
+          const noneTxt = '<div class="text-[10px] font-bold py-1.5" style="opacity:.7">' + X('مفيش', 'None') + '</div>';
+          const favBlock = favs.length
+            ? '<div class="mt-3"><div class="text-[11px] font-extrabold mb-1.5" style="opacity:.85">' + X('الرموز اللي بتتابعها', 'Tokens you follow') + '</div>'
+              + '<div class="flex gap-1.5 overflow-x-auto pb-1" style="-webkit-overflow-scrolling:touch">' + favs.map(favChip).join('') + '</div></div>'
+            : '<div class="mt-3 rounded-xl px-2.5 py-2" style="background:rgba(255,255,255,.13)"><div class="text-[11px] font-bold" style="opacity:.9">' + X('لسه مش متابع ولا رمز. دوس ★ على أي مشروع وهو هيظهر هنا.', 'You are not following any token yet. Tap ★ on any project and it shows up here.') + '</div></div>';
           return `
-            <div class="pi-hero p-5">
+            <div class="pi-hero p-4">
               <div class="flex items-center justify-between gap-2">
-                <div class="text-xs font-bold" style="opacity:.88">${X('مؤشر الرموز · بحث مستقل', 'Token Index · Independent research')}</div>
+                <div class="font-black text-sm">${X('افحص قبل ما تشتري', 'Check before you buy')}</div>
                 <span class="flex items-center gap-1.5"><span class="text-[11px] font-bold px-2 py-0.5 rounded-lg" style="background:rgba(255,255,255,.16)">Test-Pi</span><button id="liveRefreshBtn" type="button" class="text-[11px] font-bold px-2 py-0.5 rounded-lg text-white" style="background:rgba(255,255,255,.16)">🔄 ${X('تحديث', 'Refresh')}</button></span>
               </div>
-              <div class="mt-2 font-black leading-none" style="font-size:46px"><span dir="ltr">${valTxt}</span></div>
-              <div class="mt-2 text-[11px] font-extrabold rounded-xl px-2.5 py-1.5 inline-block" style="background:rgba(255,255,255,.20)">${X('⚠ أرقام شبكة تجريبية (Test-Pi) — لا قيمة مالية حقيقية', '⚠ Testnet figures (Test-Pi) — no real monetary value')}</div>
-              <div class="text-xs mt-2" style="opacity:.88">${X('متوسط تغيّر الأسعار منذ الإطلاق، موزون بالسيولة', 'Average price change since launch, liquidity-weighted')}</div>
-              <div class="text-[11px] mt-1" style="opacity:.7">${XF('مبني على {n} من {N} مشروع لديها بيانات تغيّر', 'Based on {n} of {N} projects with change data', { n: ix.n, N: TOKENS.length })}</div>
+              ${favBlock}
+              <div class="mt-3 pt-3 grid grid-cols-2 gap-2" style="border-top:1px solid rgba(255,255,255,.18)">
+                <div>${colHead(leftHead)}${left.length ? left.map(function (t2) { return rowFn(t2, true); }).join('<div style="height:4px"></div>') : noneTxt}</div>
+                <div>${colHead(rightHead)}${right.length ? right.map(function (t2) { return rowFn(t2, false); }).join('<div style="height:4px"></div>') : noneTxt}</div>
+              </div>
+              ${useMove ? '' : '<div class="text-[10px] mt-2" style="opacity:.75">' + X('بيانات تغيّر السعر متاحة لمشروعين فقط حاليًا، فالمعروض هنا مبني على التقييم.', 'Price-change data exists for only two projects, so this ranks by rating.') + '</div>'}
+              <div class="mt-3 text-[11px] font-extrabold rounded-xl px-2.5 py-1.5 inline-block" style="background:rgba(255,255,255,.20)">${X('⚠ أرقام شبكة تجريبية (Test-Pi) — لا قيمة مالية حقيقية', '⚠ Testnet figures (Test-Pi) — no real monetary value')}</div>
               <div class="text-[11px] mt-2 font-bold" style="opacity:.95">${liveStatusLine()}</div>
-              <div class="grid grid-cols-3 gap-2 mt-4">
+              <div class="grid grid-cols-3 gap-2 mt-3">
                 ${stat(TOKENS.length, X('مشروع', 'Projects'))}
                 ${stat(launchpadIds().length, X('إطلاق Launchpad', 'Launchpad'))}
                 ${stat('<span dir="ltr">' + updTxt + '</span>', X('آخر تحديث', 'Updated'))}
@@ -1472,7 +1511,7 @@
           return Promise.race([req, timeout]);
         }
         const SEC_TTL = 6 * 3600 * 1000;
-        const SEC_VER = 2; // bump when the security fields change, so old caches are refreshed once
+        const SEC_VER = 3; // bump when the security fields change, so old caches are refreshed once
         // Issuer-account lock + largest-holder share. Each part fails on its own (stays null = "not verified").
         async function liveSecurity(code, issuer, r, holders) {
           const out = { locked: null, topPct: null, home: null };
@@ -1484,7 +1523,9 @@
           } catch (_) {}
           try {
             const bal = r.balances && r.balances.authorized != null ? parseFloat(r.balances.authorized) : (r.amount != null ? parseFloat(r.amount) : NaN);
-            const supply = bal + parseFloat(r.liquidity_pools_amount || 0) + parseFloat(r.claimable_balances_amount || 0);
+            const lpAmt = parseFloat(r.liquidity_pools_amount || 0);
+            const supply = bal + lpAmt + parseFloat(r.claimable_balances_amount || 0);
+            if (supply > 0) out.liqShare = lpAmt / supply * 100;
             if (supply > 0 && holders > 0 && holders <= 2000) {
               let top = 0, cursor = '', pages = 0, complete = false;
               while (pages < 10) {
@@ -1666,7 +1707,7 @@
               catch (_) { sec = { locked: null, topPct: null, home: null }; }
               // a newer refresh may have replaced this reading meanwhile: then leave it alone
               if (tok.liveTs !== d.ts) continue;
-              d.locked = sec.locked; d.topPct = sec.topPct; d.home = sec.home; d.secV = SEC_VER;
+              d.locked = sec.locked; d.topPct = sec.topPct; d.home = sec.home; d.liqShare = sec.liqShare; d.secV = SEC_VER;
               d.secTs = (sec.locked !== null || sec.topPct !== null || sec.home !== null) ? Date.now() : Date.now() - SEC_TTL + 30 * 60 * 1000;
               liveApply(tok, d);
               changed = true;
@@ -1680,7 +1721,7 @@
         }
         function liveApply(tok, d) {
           tok.liveTs = d.ts; tok.livePrice = d.price; tok.holders = d.holders; tok.livePools = d.pools; tok.liveFlags = d.flags;
-          tok.issuerLocked = typeof d.locked === 'boolean' ? d.locked : null; tok.topHolderPct = typeof d.topPct === 'number' ? d.topPct : null; tok.secTs = d.secTs || 0; tok.secV = d.secV || 0;
+          tok.issuerLocked = typeof d.locked === 'boolean' ? d.locked : null; tok.topHolderPct = typeof d.topPct === 'number' ? d.topPct : null; tok.liqSharePct = typeof d.liqShare === 'number' ? d.liqShare : null; tok.secTs = d.secTs || 0; tok.secV = d.secV || 0;
           tok.homeDomain = typeof d.home === 'string' ? d.home : null;
           if (!Object.prototype.hasOwnProperty.call(tok, 'domainStatic')) tok.domainStatic = tok.domain;
           // home_domain is free text set by the issuer: accept it only if it is a plain hostname (it is printed into the page)
@@ -2448,7 +2489,7 @@
             unlockLabel: 'فك القفل المجدول',
             checklistLabel: 'قائمة التحقق البحثية',
             copyBtn: 'نسخ ملخص الفحص',
-            subDist: 'التوزيع',
+            subDist: 'التوزيع وفك القفل',
             subUnlocks: 'فك القفل',
             subAlerts: 'التنبيهات',
             unlocksTitle: 'جدول مواعيد فك القفل المجدولة',
@@ -2467,7 +2508,7 @@
             sortLiq: 'الأعلى سيولة',
             sortScore: 'الأعلى تقييماً',
             sortUnlock: 'أقرب فك قفل',
-            scoreNote: 'تقييم استرشادي. المعايير التلقائية تُحسب من بيانات Testnet المباشرة (السيولة والحاملون وحساب المُصدِر) ومن بيانات المشروع، والباقي يُراجع يدوياً من المصادر العامة. علامات التحذير منفصلة عن الدرجة.',
+            scoreNote: 'الدرجة محسوبة من بيانات Testnet المباشرة (السيولة والحاملون وحساب المُصدِر والمجمعات) + بيانات Launchpad المنشورة. مفيش رأي شخصي في الرقم — كل بند تقدر تتأكد منه بنفسك. البنود اللي مش من الشبكة ظاهرة كملاحظة ومش داخلة في الدرجة.',
             scanNoMatch: 'لا يوجد رمز مطابق لـ',
             delBtn: 'حذف',
             alertsLocalNote: 'التنبيهات تُحفظ على جهازك فقط للتذكير، ولا ترسل إشعارات فعلية.',
@@ -2482,7 +2523,7 @@
             favAdd: 'أُضيف للمفضلة',
             favRemove: 'أُزيل من المفضلة',
             compare: 'مقارنة',
-            compareBtn: 'قارن',
+            compareBtn: 'مقارنة المشاريع',
             compareTitle: 'مقارنة سريعة',
             compareClear: 'مسح',
             compareMax: 'يمكنك مقارنة حتى 3 مشاريع',
@@ -2521,7 +2562,7 @@
             unlockLabel: 'Scheduled Unlock',
             checklistLabel: 'Research Checklist',
             copyBtn: 'Copy Scan Summary',
-            subDist: 'Allocation',
+            subDist: 'Allocation & Unlocks',
             subUnlocks: 'Unlocks',
             subAlerts: 'Alerts',
             unlocksTitle: 'Scheduled Token Unlock Timeline',
@@ -2540,7 +2581,7 @@
             sortLiq: 'Top liquidity',
             sortScore: 'Top rated',
             sortUnlock: 'Next unlock',
-            scoreNote: 'Indicative rating. Auto criteria use live Testnet data (liquidity, holders, issuer account) and project data; the rest is curated from public sources. Warning flags are separate from the score.',
+            scoreNote: 'Scored from live Testnet data (liquidity, holders, issuer account, pools) plus published Launchpad data. No personal opinion in the number — every criterion can be checked by anyone. Non-network items are shown as notes and do not count.',
             scanNoMatch: 'No token matches',
             delBtn: 'Delete',
             alertsLocalNote: 'Alerts are saved on this device as reminders only; they do not send real notifications.',
@@ -2555,7 +2596,7 @@
             favAdd: 'Added to watchlist',
             favRemove: 'Removed from watchlist',
             compare: 'Compare',
-            compareBtn: 'Compare',
+            compareBtn: 'Compare projects',
             compareTitle: 'Quick Compare',
             compareClear: 'Clear',
             compareMax: 'You can compare up to 3 projects',
@@ -3302,7 +3343,6 @@
           return `
             <div class="space-y-3">
               ${renderSinceVisit()}
-              ${renderFavStrip()}
               ${renderPiIndex()}
               ${renderNewLaunchBanner()}
               ${renderUnlockBanner()}
@@ -3442,6 +3482,13 @@
           }) : null;
           const noMatch = !!q && !matched;
           const current = matched || TOKENS.find(function (tok) { return tok.id === state.scannerTokenId; }) || TOKENS[0];
+          const scanFilter = state.scanFilter || 'all';
+          const scanTokens = TOKENS.slice()
+            .filter(function (tok) {
+              if (scanFilter === 'all') return true;
+              return ratingOf(tok).tier === scanFilter;
+            })
+            .sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score; });
           const checks = current.sumKey ? [tokSummary(current)] : current.checksEn.map(function (c, i) { return X(current.checksAr[i], c); });
 
           return `
@@ -3459,10 +3506,19 @@
                   class="w-full rounded-xl border border-[#222222] bg-[#f4f3f5] px-3.5 py-2.5 text-sm text-[#1c1b1f] focus:outline-none focus:border-[#713d92]"
                 />
                 ${noMatch ? `<div class="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">${tx.scanNoMatch} «${escapeHtml(state.scanQuery)}»</div>` : ''}
+                <div class="flex items-center gap-1.5">
+                  ${[['all', X('الكل', 'All')], ['low', X('منخفض', 'Low')], ['mid', X('متوسط', 'Medium')], ['high', X('عالي', 'High')]].map(function (f) {
+                    const on = (state.scanFilter || 'all') === f[0];
+                    return `<button type="button" data-scan-filter="${f[0]}" class="scan-filter px-3 py-1.5 rounded-xl text-xs font-extrabold ${on ? 'bg-[#713d92] text-white' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${f[1]}</button>`;
+                  }).join('')}
+                </div>
                 <div class="flex flex-wrap gap-1.5">
-                  ${TOKENS.map(function (tok) {
+                  ${scanTokens.map(function (tok) {
                     const active = current.id === tok.id;
-                    return `<button type="button" data-scan-pick="${tok.id}" class="scan-pick px-2.5 py-1.5 rounded-xl text-xs font-bold transition ${active ? 'pi-active-pill' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${tok.symbol}</button>`;
+                    const r = ratingOf(tok);
+                    const col = tierColor(r);
+                    const ink = r.tier === 'high' ? '#12704f' : r.tier === 'mid' ? '#7a5b00' : '#b32b2b';
+                    return `<button type="button" data-scan-pick="${tok.id}" title="${r.score}/100" class="scan-pick px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition ${active ? 'pi-active-pill' : ''}" style="${active ? '' : 'background:' + col + '26;color:' + ink + ';border:1.5px solid ' + col + '77'}">${tok.symbol}</button>`;
                   }).join('')}
                 </div>
               </div>
@@ -3527,15 +3583,21 @@
 
           return `
             <div class="space-y-3">
-              <div class="pi-card p-2 grid grid-cols-5 gap-1.5">
-                <button type="button" data-sub="distribution" class="sub-tab py-2.5 px-1 rounded-xl text-[11px] font-extrabold transition ${state.toolSubTab === 'distribution' ? 'pi-active-pill' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${tx.subDist}</button>
-                <button type="button" data-sub="unlocks" class="sub-tab py-2.5 px-1 rounded-xl text-[11px] font-extrabold transition ${state.toolSubTab === 'unlocks' ? 'pi-active-pill' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${tx.subUnlocks}</button>
+              <div class="pi-card p-2 grid grid-cols-4 gap-1.5">
+                <button type="button" data-sub="distribution" class="sub-tab py-2.5 px-1 rounded-xl text-[11px] font-extrabold transition ${state.toolSubTab === 'distribution' ? 'pi-active-pill' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${X('التوزيع وفك القفل', 'Allocation & Unlocks')}</button>
                 <button type="button" data-sub="alerts" class="sub-tab py-2.5 px-1 rounded-xl text-[11px] font-extrabold transition ${state.toolSubTab === 'alerts' ? 'pi-active-pill' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${tx.subAlerts}</button>
                 <button type="button" data-sub="watch" class="sub-tab py-2.5 px-1 rounded-xl text-[11px] font-extrabold transition ${state.toolSubTab === 'watch' ? 'pi-active-pill' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${tx.subWatch}</button>
                 <button type="button" data-sub="compare" class="sub-tab py-2.5 px-1 rounded-xl text-[11px] font-extrabold transition ${state.toolSubTab === 'compare' ? 'pi-active-pill' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${tx.compareBtn}</button>
               </div>
 
               ${state.toolSubTab === 'distribution' ? `
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button type="button" data-tool-seg="dist" class="tool-seg py-2.5 rounded-xl text-xs font-extrabold ${(state.toolSeg || 'dist') === 'dist' ? 'bg-[#713d92] text-white' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${X('التوزيع', 'Allocation')}</button>
+                  <button type="button" data-tool-seg="unlocks" class="tool-seg py-2.5 rounded-xl text-xs font-extrabold ${(state.toolSeg || 'dist') === 'unlocks' ? 'bg-[#713d92] text-white' : 'bg-[#f4ecf9] text-[#5a2f76]'}">${X('فك القفل', 'Unlocks')}</button>
+                </div>
+              ` : ''}
+
+              ${state.toolSubTab === 'distribution' && (state.toolSeg || 'dist') === 'dist' ? `
                 <div class="space-y-2.5">
                   ${TOKENS.map(function (tok) {
                     return `
@@ -3554,7 +3616,7 @@
                 </div>
               ` : ''}
 
-              ${state.toolSubTab === 'unlocks' ? `
+              ${state.toolSubTab === 'distribution' && (state.toolSeg || 'dist') === 'unlocks' ? `
                 <div class="pi-card p-4 space-y-2.5">
                   <div class="flex items-center justify-between">
                     <h3 class="text-sm font-extrabold text-[#1c1b1f]">${tx.unlocksTitle}</h3>
@@ -4666,6 +4728,13 @@
             scanSearch.addEventListener('compositionend', onSearch);
           }
 
+          document.querySelectorAll('.scan-filter').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              state.scanFilter = btn.getAttribute('data-scan-filter');
+              render();
+            });
+          });
+
           document.querySelectorAll('.scan-pick').forEach(function (btn) {
             btn.addEventListener('click', function () {
               state.scannerTokenId = btn.getAttribute('data-scan-pick');
@@ -4709,6 +4778,13 @@
               }
             });
           }
+
+          document.querySelectorAll('.tool-seg').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              state.toolSeg = btn.getAttribute('data-tool-seg');
+              render();
+            });
+          });
 
           document.querySelectorAll('.sub-tab').forEach(function (btn) {
             btn.addEventListener('click', function () {
