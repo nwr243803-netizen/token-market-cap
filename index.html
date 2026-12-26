@@ -848,7 +848,7 @@
           { key: 'pools', w: 1, ar: 'ثلاثة مجمعات سيولة أو أكثر', en: '3+ liquidity pools', auto: function (t) { return t.liveTs ? t.livePools >= 3 : null; } },
           { key: 'noclaw', w: 2, ar: 'المُصدِر لا يملك صلاحية الاسترجاع أو سحب الرصيد', en: 'Issuer has no revoke/clawback authority', auto: function (t) { return t.liveTs ? !(t.liveFlags && (t.liveFlags.auth_revocable || t.liveFlags.auth_clawback_enabled)) : null; } },
           { key: 'locked', w: 2, ar: 'حساب المُصدِر مقفول (لا يستطيع إصدار كمية جديدة)', en: 'Issuer account is locked (cannot mint more)', auto: function (t) { return typeof t.issuerLocked === 'boolean' ? t.issuerLocked : null; } },
-          { key: 'concentration', w: 2, ar: 'السيولة تمثل 20% أو أكثر من إجمالي العرض (العرض غير محتكر في محفظة واحدة)', en: 'Liquidity is 20% or more of total supply (supply is not hoarded in one wallet)', auto: function (t) { return typeof t.liqSharePct === 'number' ? t.liqSharePct >= 20 : null; } },
+          { key: 'concentration', w: 2, ar: 'السيولة تمثل 20% أو أكثر من إجمالي العرض', en: 'Liquidity is 20% or more of total supply', auto: function (t) { return typeof t.liqSharePct === 'number' ? t.liqSharePct >= 20 : null; } },
           { key: 'alloc', w: 2, ar: 'جدول التوزيع منشور من الفريق', en: 'Allocation published by the team', auto: function (t) { return (t.allocation && t.allocation.length > 0) ? true : null; } },
           { key: 'unlock', w: 2, ar: 'جدول فك القفل منشور', en: 'Unlock schedule published', auto: function (t) { return (t.nextUnlockDate && t.nextUnlockDate !== '—' && t.unlockAmount && t.unlockAmount !== '—') ? true : null; } },
           { key: 'team', w: 0, note: true, ar: 'هوية الفريق معروفة (ملاحظة فقط — لا تدخل في الدرجة)', en: 'Team identity is known (note only — not scored)' },
@@ -881,16 +881,22 @@
           const nameRow = rows.filter(function (x) { return x.c.key === 'name'; })[0];
           if (nameRow && nameRow.st === false && score > 30) { score = 30; capName = true; }
           score = Math.max(0, Math.min(100, score));
-          return { score: score, tier: score >= 70 ? 'high' : score >= 50 ? 'mid' : 'low', known: known, rows: rows, net: net, total: total, fullTotal: fullTotal, insufficient: insufficient, raw: raw, capLaunch: capLaunch, capName: capName };
+          // Coverage gate: no score is published unless at least half the criteria weight could be verified.
+          const tier = insufficient ? 'unknown' : (score >= 70 ? 'high' : score >= 50 ? 'mid' : 'low');
+          if (insufficient) score = null;
+          return { score: score, tier: tier, known: known, rows: rows, net: net, total: total, fullTotal: fullTotal, insufficient: insufficient, raw: raw, capLaunch: capLaunch, capName: capName };
         }
         function tierLabel(r) {
-          const ar = { high: 'تقييم قوي', mid: 'تقييم متوسط', low: 'تقييم ضعيف' };
-          const en = { high: 'Strong', mid: 'Medium', low: 'Weak' };
+          const ar = { high: 'تقييم قوي', mid: 'تقييم متوسط', low: 'تقييم ضعيف', unknown: 'غير كافي للتقييم' };
+          const en = { high: 'Strong', mid: 'Medium', low: 'Weak', unknown: 'Not enough data' };
           return X(ar[r.tier], en[r.tier]);
         }
-        function tierColor(r) { return r.tier === 'high' ? '#22c08a' : r.tier === 'mid' ? '#d4a017' : '#e5484d'; }
+        function tierColor(r) { return r.tier === 'unknown' ? '#88828c' : r.tier === 'high' ? '#22c08a' : r.tier === 'mid' ? '#d4a017' : '#e5484d'; }
+        function scoreNum(r) { return r.score === null ? -1 : r.score; }
+        function scoreTxt(r) { return r.score === null ? X('غير كافي', 'n/a') : r.score + '/100'; }
+        function scoreTierTxt(r) { return r.score === null ? tierLabel(r) : r.score + '/100 · ' + tierLabel(r); }
         function ratingBar(r) {
-          return '<div class="score-track"><div class="score-fill" style="width:' + r.score + '%;background:' + tierColor(r) + '"></div></div>';
+          return '<div class="score-track"><div class="score-fill" style="width:' + (r.score === null ? 0 : r.score) + '%;background:' + tierColor(r) + '"></div></div>';
         }
         function ratingReason(x, tok) {
           const c = x.c, st = x.st;
@@ -955,8 +961,8 @@
             case 'concentration':
               v.pct = Number(tok.liqSharePct).toFixed(1);
               return st === null ? X('نسبة السيولة من العرض مش متاحة: شبكة Testnet مش بترجّع إجمالي العرض للرمز، وده ناقص لكل الرموز مش للرمز ده بس.', 'The liquidity share of supply is unavailable: the Testnet network does not return the asset total supply, a gap that applies to every asset, not just this one.')
-                : st ? XF('السيولة تمثل {pct}% من إجمالي العرض — العرض موزّع ومتاح للتداول.', 'Liquidity is {pct}% of total supply — the supply is spread out and tradable.', v)
-                : XF('السيولة تمثل {pct}% فقط من إجمالي العرض — أغلب العرض محتجز خارج المجمعات.', 'Liquidity is only {pct}% of total supply — most of the supply sits outside the pools.', v);
+                : st ? XF('السيولة تمثل {pct}% من إجمالي العرض.', 'Liquidity is {pct}% of total supply.', v)
+                : XF('السيولة تمثل {pct}% فقط من إجمالي العرض.', 'Liquidity is only {pct}% of total supply.', v);
             case 'alloc':
               v.n = tok.allocation ? tok.allocation.length : 0;
               if (st === true && x.src === 'auto') return XF('الفريق نشر جدول توزيع ({n} بنود).', 'The team published an allocation table ({n} items).', v);
@@ -979,9 +985,9 @@
           const sg = r.net > 0 ? '+' : r.net < 0 ? '−' : '';
           let h = '<div class="bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl p-2.5 mt-2 text-[11px] text-[#1c1b1f] leading-relaxed space-y-1">' +
             '<div class="font-bold">' + X('طريقة الحساب', 'How this score is calculated') + '</div>' +
-            '<div><span dir="ltr" style="unicode-bidi:isolate;display:inline-block">60 + 40 × (' + sg + Math.abs(r.net) + ' ÷ ' + r.total + ') = ' + r.raw + '</span></div>' +
+            (r.score === null ? '' : '<div><span dir="ltr" style="unicode-bidi:isolate;display:inline-block">60 + 40 × (' + sg + Math.abs(r.net) + ' ÷ ' + r.total + ') = ' + r.raw + '</span></div>') +
       '<div>' + XF('المقام بيشيل أوزان المعايير اللي قدرنا نتحقق منها بس: {t} من {f}.', 'The denominator counts only the criteria we could verify: {t} of {f}.', { t: r.total, f: r.fullTotal }) + '</div>' +
-      (r.insufficient ? '<div>⚠️ ' + X('بيانات غير كافية للتقييم — الدرجة مبنية على جزء صغير من المعايير.', 'Not enough data to rate — the score rests on a small part of the criteria.') + '</div>' : '');
+      (r.insufficient ? '<div style="color:#88828c;font-weight:800">' + X('التغطية أقل من نص المعايير، فمفيش درجة منشورة. المشروع محتاج بيانات أكتر (سيولة، Launchpad، حاملين، توزيع) قبل ما يتقيّم.', 'Coverage is under half the criteria, so no score is published. The project needs more data (liquidity, Launchpad, holders, allocation) before it can be rated.') + '</div>' : '');
           if (r.capLaunch) h += '<div>' + XF('⚠️ سقف 60: المشروع لم يمر على Launchpad، فالدرجة النهائية {s}.', '⚠️ Cap of 60: the project has not been through Launchpad, so the final score is {s}.', { s: r.score }) + '</div>';
           if (r.capName) h += '<div>' + XF('⚠️ سقف 30: الاسم يطابق أصلاً معروفاً على نطاق غير رسمي، فالدرجة النهائية {s}.', '⚠️ Cap of 30: the name matches a known asset on an unofficial domain, so the final score is {s}.', { s: r.score }) + '</div>';
           h += '<button type="button" class="go-method text-[11px] font-extrabold" style="background:none;border:0;padding:0;color:#713d92">' + X('كيف يُحسب التقييم بالتفصيل؟ ›', 'Full methodology ›') + '</button></div>';
@@ -1007,7 +1013,7 @@
 
             </div>
             <div class="flex items-end justify-between gap-3">
-              <div class="font-black leading-none" style="font-size:34px;color:${tierColor(r)}">${r.score}<span class="text-sm font-bold text-[#88828c]">/100</span></div>
+              <div class="font-black leading-none" style="font-size:34px;color:${tierColor(r)}">${r.score === null ? '—' : r.score}<span class="text-sm font-bold text-[#88828c]">${r.score === null ? '' : '/100'}</span></div>
               <div class="text-end"><div class="text-xs font-extrabold" style="color:${tierColor(r)}">${tierLabel(r)}</div><div class="text-[11px] text-[#88828c]">${r.known}/${CRITERIA.length} ${X('معيار متحقق', 'criteria verified')}</div></div>
             </div>
             ${ratingBar(r)}
@@ -1040,7 +1046,7 @@
           const useMove = withChange.length >= 4;
           const up = useMove ? withChange.filter(function (x) { return x.changePct > 0; }).sort(function (a, b) { return b.changePct - a.changePct; }).slice(0, 3) : [];
           const down = useMove ? withChange.filter(function (x) { return x.changePct < 0; }).sort(function (a, b) { return a.changePct - b.changePct; }).slice(0, 3) : [];
-          const byScore = TOKENS.slice().sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score; });
+          const byScore = TOKENS.slice().sort(function (a, b) { return scoreNum(ratingOf(b)) - scoreNum(ratingOf(a)); });
           const best = byScore.slice(0, 3);
           const worst = byScore.slice().reverse().slice(0, 3);
           const stat = function (v, l) { return '<div class="rounded-2xl p-2.5 text-center" style="background:rgba(255,255,255,.13)"><div class="font-black text-base">' + v + '</div><div class="text-[11px]" style="opacity:.8">' + l + '</div></div>'; };
@@ -1054,7 +1060,7 @@
             const r = ratingOf(tok);
             return '<button type="button" data-open-id="' + tok.id + '" class="open-detail-btn w-full flex items-center justify-between gap-2 rounded-xl px-2 py-1.5" style="background:rgba(255,255,255,.13);border:0;box-shadow:none;color:#fff">'
               + '<span class="font-black text-[11px] truncate" dir="ltr">' + escapeHtml(tok.symbol) + '</span>'
-              + '<span class="font-black text-[11px] shrink-0" dir="ltr">' + r.score + '/100</span>'
+              + '<span class="font-black text-[11px] shrink-0" dir="ltr">' + scoreTxt(r) + '</span>'
               + '</button>';
           };
           const favChip = function (tok) {
@@ -1062,7 +1068,7 @@
             return '<button type="button" data-open-id="' + tok.id + '" class="open-detail-btn shrink-0 flex flex-col items-start gap-0.5 rounded-xl px-2.5 py-2" style="background:rgba(255,255,255,.15);border:0;box-shadow:none;color:#fff">'
               + '<span class="font-black text-[11px]" dir="ltr">' + escapeHtml(tok.symbol) + '</span>'
               + '<span class="text-[10px] font-bold" dir="ltr" style="opacity:.9">' + escapeHtml(String(tok.price).replace(' Test-Pi', '')) + '</span>'
-              + '<span class="text-[10px] font-black flex items-center gap-1"><span style="width:6px;height:6px;border-radius:50%;background:' + tierColor(r) + ';display:inline-block"></span>' + r.score + '/100</span>'
+              + '<span class="text-[10px] font-black flex items-center gap-1"><span style="width:6px;height:6px;border-radius:50%;background:' + tierColor(r) + ';display:inline-block"></span>' + scoreTxt(r) + '</span>'
               + '</button>';
           };
           const colHead = function (txt) { return '<div class="text-[11px] font-extrabold mb-1.5" style="opacity:.85">' + txt + '</div>'; };
@@ -2549,6 +2555,7 @@
             transHigh: 'قوي (70+)',
             transMid: 'متوسط (50-69)',
             transLow: 'ضعيف (أقل من 50)',
+            transNone: 'غير كافي',
             recommended: 'الأعلى تقييماً',
             subWatch: 'المفضلة',
             watchEmpty: 'لا توجد مشاريع مفضلة بعد. اضغط ★ على أي مشروع لإضافته.',
@@ -2622,6 +2629,7 @@
             transHigh: 'Strong (70+)',
             transMid: 'Mid (50-69)',
             transLow: 'Weak (below 50)',
+            transNone: 'Not enough data',
             recommended: 'Top rated',
             subWatch: 'Watchlist',
             watchEmpty: 'No favorites yet. Tap ★ on any project to add it.',
@@ -3374,15 +3382,15 @@
             const num = function (x) { const m = String(x.liquidity).match(/([\d.]+)\s*([MK])?/i); return m ? parseFloat(m[1]) * (/m/i.test(m[2] || '') ? 1e6 : /k/i.test(m[2] || '') ? 1e3 : 1) : 0; };
             list.sort(function (a, b) { return num(b) - num(a); });
           } else if (state.sortBy === 'score') {
-            list.sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score; });
+            list.sort(function (a, b) { return scoreNum(ratingOf(b)) - scoreNum(ratingOf(a)); });
           } else if (state.sortBy === 'unlock') {
             list.sort(function (a, b) { return (hasUnlock(a) ? a.nextUnlockDate : '9999').localeCompare(hasUnlock(b) ? b.nextUnlockDate : '9999'); });
           }
           const sorts = [['default', tx.sortDefault], ['liq', tx.sortLiq], ['score', tx.sortScore], ['unlock', tx.sortUnlock]];
-          const transOpts = [['ALL', tx.transAll], ['high', tx.transHigh], ['mid', tx.transMid], ['low', tx.transLow]];
-          const rankedByRating = TOKENS.slice().sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score || (b.holders || 0) - (a.holders || 0) || b.liqNum - a.liqNum; });
+          const transOpts = [['ALL', tx.transAll], ['high', tx.transHigh], ['mid', tx.transMid], ['low', tx.transLow], ['unknown', tx.transNone]];
+          const rankedByRating = TOKENS.slice().sort(function (a, b) { return scoreNum(ratingOf(b)) - scoreNum(ratingOf(a)) || (b.holders || 0) - (a.holders || 0) || b.liqNum - a.liqNum; });
           const recommended = rankedByRating[0];
-          const tiedWith = recommended ? rankedByRating.filter(function (x) { return x.id !== recommended.id && ratingOf(x).score === ratingOf(recommended).score; }) : [];
+          const tiedWith = recommended ? rankedByRating.filter(function (x) { return x.id !== recommended.id && scoreNum(ratingOf(x)) === scoreNum(ratingOf(recommended)); }) : [];
 
           return `
             <div class="space-y-3">
@@ -3442,7 +3450,7 @@
                     </div>
                   </div>
                   <div class="mt-2 flex items-center gap-2">
-                    <span class="text-[11px] font-bold text-[#713d92]">${ratingOf(recommended).score}/100 · ${tierLabel(ratingOf(recommended))}</span>
+                    <span class="text-[11px] font-bold text-[#713d92]">${scoreTierTxt(ratingOf(recommended))}</span>
                     <div class="flex-1">${ratingBar(ratingOf(recommended))}</div>
                   </div>
                   <div class="flex items-center justify-between gap-2 mt-3">
@@ -3483,7 +3491,7 @@
                       </div>
                       <div>
                         <span class="text-[#88828c]">${tx.scoreLabel}</span>
-                        <div class="font-extrabold mt-0.5" style="color:${tierColor(ratingOf(tok))}">${ratingOf(tok).score}/100 · ${tierLabel(ratingOf(tok))}</div>
+                        <div class="font-extrabold mt-0.5" style="color:${tierColor(ratingOf(tok))}">${scoreTierTxt(ratingOf(tok))}</div>
                         <div class="text-[10px] text-[#88828c] mt-0.5">${tx.scoreNote}</div>
                       </div>
                     </div>
@@ -3532,7 +3540,7 @@
               if (scanFilter === 'all') return true;
               return ratingOf(tok).tier === scanFilter;
             })
-            .sort(function (a, b) { return ratingOf(b).score - ratingOf(a).score; });
+            .sort(function (a, b) { return scoreNum(ratingOf(b)) - scoreNum(ratingOf(a)); });
           const checks = current.sumKey ? [tokSummary(current)] : current.checksEn.map(function (c, i) { return X(current.checksAr[i], c); });
 
           return `
@@ -3561,8 +3569,8 @@
                     const active = current.id === tok.id;
                     const r = ratingOf(tok);
                     const col = tierColor(r);
-                    const ink = r.tier === 'high' ? '#12704f' : r.tier === 'mid' ? '#7a5b00' : '#b32b2b';
-                    return `<button type="button" data-scan-pick="${tok.id}" title="${r.score}/100" class="scan-pick px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition ${active ? 'pi-active-pill' : ''}" style="${active ? '' : 'background:' + col + '26;color:' + ink + ';border:1.5px solid ' + col + '77'}">${tok.symbol}</button>`;
+                    const ink = r.tier === 'unknown' ? '#5c5763' : r.tier === 'high' ? '#12704f' : r.tier === 'mid' ? '#7a5b00' : '#b32b2b';
+                    return `<button type="button" data-scan-pick="${tok.id}" title="${scoreTxt(r)}" class="scan-pick px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition ${active ? 'pi-active-pill' : ''}" style="${active ? '' : 'background:' + col + '26;color:' + ink + ';border:1.5px solid ' + col + '77'}">${tok.symbol}</button>`;
                   }).join('')}
                 </div>
               </div>
@@ -3577,7 +3585,7 @@
                     </div>
                   </div>
                   <div class="text-end">
-                    <div class="text-xs font-black" style="color:${tierColor(ratingOf(current))}">${ratingOf(current).score}/100</div>
+                    <div class="text-xs font-black" style="color:${tierColor(ratingOf(current))}">${scoreTxt(ratingOf(current))}</div>
                     <div class="text-[11px] font-bold text-[#88828c]">${tierLabel(ratingOf(current))}</div>
                   </div>
                 </div>
@@ -4151,7 +4159,7 @@
           g.beginPath(); g.moveTo(104, 752); g.lineTo(W - 104, 752); g.stroke();
           const rows = [
             [tx.poolLabel, String(tok.liquidity || '')],
-            [tx.scoreLabel, ratingOf(tok).score + '/100'],
+            [tx.scoreLabel, scoreTxt(ratingOf(tok))],
             [X('النطاق', 'Domain'), String(tok.domain || '')]
           ];
           let ry = 806;
@@ -4286,7 +4294,7 @@
                 <div class="bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl p-3">
                   <div class="flex items-center justify-between text-[11px] text-[#88828c] mb-1">
                     <span>${tx.scoreLabel}</span>
-                    <strong style="color:${tierColor(ratingOf(tok))}">${ratingOf(tok).score}/100 · ${tierLabel(ratingOf(tok))}</strong>
+                    <strong style="color:${tierColor(ratingOf(tok))}">${scoreTierTxt(ratingOf(tok))}</strong>
                   </div>
                   ${ratingBar(ratingOf(tok))}${renderRatingRows(tok, true)}${renderRatingCalc(ratingOf(tok))}
                 </div>
@@ -4905,7 +4913,7 @@
               const id = copyProjectBtn.getAttribute('data-copy-id');
               const cur = TOKENS.find(function (item) { return item.id === id; });
               if (!cur) return;
-              const summary = 'TokenMarketCap | ' + cur.name + ' (' + cur.symbol + ') | ' + cur.price + ' | ' + cur.liquidity + ' | Rating: ' + ratingOf(cur).score + ' | Unlock: ' + cur.nextUnlockDate + ' | Test Data (Q1 2027)';
+              const summary = 'TokenMarketCap | ' + cur.name + ' (' + cur.symbol + ') | ' + cur.price + ' | ' + cur.liquidity + ' | Rating: ' + scoreTxt(ratingOf(cur)) + ' | Unlock: ' + cur.nextUnlockDate + ' | Test Data (Q1 2027)';
               const done = function (ok) { notify(ok ? t().shareCopied : (X('تعذّر النسخ.', 'Copy failed.'))); };
               if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(summary).then(function () { done(true); }, function () { done(false); });
