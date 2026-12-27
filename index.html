@@ -2215,8 +2215,8 @@
           const ar = function (n, one, two, few, many) {
             if (n === 1) return one;
             if (n === 2) return two;
-            if (n <= 10) return n + ' ' + few;
-            return n + ' ' + many;
+            if (n <= 10) return few;
+            return many;
           };
           if (m < 60) return XF('من {n} ' + ar(m, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'), '{n} min ago', { n: m });
           const h = Math.floor(m / 60);
@@ -2243,6 +2243,7 @@
         }
         function renderSinceVisit() {
           if (state.digestDismissed) return '';
+          const isAr = state.lang === 'ar';
           const prev = state.lastVisit;
           const D = state.digest;
           const dt = prev ? (Date.now() - prev.t) : 0;
@@ -2254,32 +2255,49 @@
           if (D && D.first) {
             body = line('👋', X('أهلاً بك. من زيارتك القادمة سنعرض لك هنا ما الذي تغيّر منذ آخر مرة.', 'Welcome. From your next visit we will show what changed since last time.'));
           } else {
+            // One comparison only: the price saved at the last visit against the live price now.
+            // The market number, the biggest move and the steady/not message all come from this
+            // same list, so they can never contradict each other.
+            let movesDone = false;
             if (fresh) {
-              const tot = totalLiquidity();
-              const pct = prev.tot > 0 ? ((tot - prev.tot) / prev.tot) * 100 : 0;
-              let best = null;
+              const moves = [];
               TOKENS.forEach(function (t) {
-                const p0 = prev.prices[t.id], p1 = parseAmt(t.price);
+                const p0 = prev.prices[t.id], p1 = tokPriceNum(t);
                 if (!(p0 > 0) || !(p1 > 0)) return;
-                const d = ((p1 - p0) / p0) * 100;
-                if (Math.abs(d) < 0.01) return;
-                if (!best || Math.abs(d) > Math.abs(best.d)) best = { tok: t, d: d };
+                moves.push({ tok: t, d: ((p1 - p0) / p0) * 100 });
               });
-              const col = pct >= 0 ? '#22c08a' : '#e5484d';
-              accent = col;
-              const sign = pct >= 0 ? '+' : '';
-              body += '<div class="mt-1.5 text-sm font-bold">' + X('السوق اتحرك', 'The market moved') + ' <span dir="ltr" style="color:' + col + ';unicode-bidi:isolate;display:inline-block">' + sign + pct.toFixed(1) + '%</span></div>';
-              if (best) {
-                body += '<button type="button" data-open-id="' + best.tok.id + '" class="open-detail-btn flex items-center gap-1.5 mt-2 text-xs font-bold" style="background:none;border:0;padding:0;color:inherit;box-shadow:none">' +
-                  '<span class="text-[#88828c] font-normal">' + X('أكبر حركة', 'Biggest move') + '</span>' +
-                  '<span class="text-[#1c1b1f]">' + escapeHtml(best.tok.symbol) + '</span>' +
-                  '<span dir="ltr" style="color:' + (best.d >= 0 ? '#22c08a' : '#e5484d') + ';unicode-bidi:isolate;display:inline-block">' + (best.d >= 0 ? '+' : '') + best.d.toFixed(1) + '%</span>' +
-                  '</button>';
+              moves.sort(function (a, b) { return Math.abs(b.d) - Math.abs(a.d); });
+              if (moves.length) {
+                // median, not the mean: one token running 100% must not become "the market"
+                const vs = moves.map(function (m) { return m.d; }).sort(function (a, b) { return a - b; });
+                const mid = Math.floor(vs.length / 2);
+                const med = vs.length % 2 ? vs[mid] : (vs[mid - 1] + vs[mid]) / 2;
+                const col = med >= 0 ? '#22c08a' : '#e5484d';
+                accent = col;
+                body += '<div class="mt-1.5 text-sm font-bold">' + X('السوق اتحرك', 'The market moved') + ' <span dir="ltr" style="color:' + col + ';unicode-bidi:isolate;display:inline-block">' + (med >= 0 ? '+' : '') + med.toFixed(1) + '%</span>' +
+                  ' <span class="text-[10px] text-[#88828c] font-normal">' + (isAr
+                    ? ('وسيط ' + (moves.length === 1 ? 'مشروع واحد' : moves.length === 2 ? 'مشروعين' : moves.length <= 10 ? moves.length + ' مشاريع' : moves.length + ' مشروع'))
+                    : ('median of ' + moves.length + ' projects')) + '</span></div>';
+                if (Math.abs(moves[0].d) >= 0.1) {
+                  const best = moves[0];
+                  body += '<button type="button" data-open-id="' + best.tok.id + '" class="open-detail-btn flex items-center gap-1.5 mt-2 text-xs font-bold" style="background:none;border:0;padding:0;color:inherit;box-shadow:none">' +
+                    '<span class="text-[#88828c] font-normal">' + X('أكبر حركة', 'Biggest move') + '</span>' +
+                    '<span class="text-[#1c1b1f]">' + escapeHtml(best.tok.symbol) + '</span>' +
+                    '<span dir="ltr" style="color:' + (best.d >= 0 ? '#22c08a' : '#e5484d') + ';unicode-bidi:isolate;display:inline-block">' + (best.d >= 0 ? '+' : '') + best.d.toFixed(1) + '%</span>' +
+                    '</button>';
+                }
+                const big = moves.filter(function (m) { return Math.abs(m.d) >= 5; });
+                body += big.length
+                  ? line('💹', X('تحرّكات الأسعار: ', 'Price moves: ') + big.slice(0, 3).map(function (m) { return escapeHtml(m.tok.symbol) + ' ' + digestPct(m.d); }).join(' · '))
+                  : line('💹', X('الأسعار مستقرة (لا تغيّر 5% أو أكثر).', 'Prices are steady (no move of 5% or more).'));
+                movesDone = true;
               }
             }
             if (D && !D.first) {
               const top = function (arr) { return arr.slice(0, 3).map(function (x) { return escapeHtml(x.s) + ' ' + digestPct(x.v); }).join(' · '); };
-              body += D.price.length ? line('💹', (X('تحرّكات الأسعار: ', 'Price moves: ')) + top(D.price)) : line('💹', X('الأسعار مستقرة (لا تغيّر 5% أو أكثر).', 'Prices are steady (no move of 5% or more).'));
+              // the price line is already printed from the one comparison above; printing the digest's
+              // own version next to it is what made the card contradict itself
+              if (!movesDone) body += D.price.length ? line('💹', (X('تحرّكات الأسعار: ', 'Price moves: ')) + top(D.price)) : line('💹', X('الأسعار مستقرة (لا تغيّر 5% أو أكثر).', 'Prices are steady (no move of 5% or more).'));
               if (D.liq.length) body += line('💧', (X('تغيّر السيولة: ', 'Liquidity changes: ')) + top(D.liq));
               const due = dueUnlocks();
               if (due.length) body += line('🔓', (X('فك قفل قريب في مشاريع تتابعها: ', 'Upcoming unlock in projects you follow: ')) + due.map(function (x) { return escapeHtml(x.tok.symbol) + ' (' + daysText(x.days) + ')'; }).join(' · '));
