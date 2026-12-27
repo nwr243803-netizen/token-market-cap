@@ -3995,13 +3995,19 @@
           const cfg = chartCfg(st.range || 'all');
           const chips = CHART_RANGES.map(function (r) {
             const on = r.k === cfg.k;
-            return '<button type="button" data-chart-id="' + tok.id + '" data-chart-range="' + r.k + '" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold" style="' +
+            return '<button type="button" data-chart-id="' + tok.id + '" data-chart-range="' + r.k + '" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold" style="white-space:nowrap;' +
               (on ? 'background:#713d92;color:#fff;border:1px solid #713d92' : 'background:#fff;color:#713d92;border:1px solid #e3d6f0') + '">' + X(r.ar, r.en) + '</button>';
           }).join(' ');
-          const head = '<div class="flex items-center justify-between gap-2 mb-1.5"><div class="text-[11px] text-[#88828c] font-bold">' +
-            X('الرسم البياني · تريدات حقيقية', 'Price chart · real trades') + '</div><div class="flex gap-1">' + chips + '</div></div>';
+          const head = '<div class="mb-1.5"><div class="text-[11px] text-[#88828c] font-bold mb-1">' +
+            X('الرسم البياني · تريدات حقيقية', 'Price chart · real trades') + '</div><div class="flex gap-1 flex-wrap">' + chips + '</div></div>';
           let pts = (st.pts || []).slice();
           const live = tokPriceNum(tok);
+          // anchor the line where the card anchors it: the launch price, not the first day's
+          // volume-weighted average, so both numbers are computed from the same two prices
+          if (cfg.k === 'all' && pts.length) {
+            const lpA = parseFloat(tok.launchPrice);
+            if (lpA > 0 && lpA !== pts[0][1]) pts.unshift([pts[0][0], lpA]);
+          }
           if (live > 0 && pts.length && live !== pts[pts.length - 1][1]) pts.push([Date.now(), live]);
           let body;
           if (st.busy && pts.length < 2) {
@@ -4024,9 +4030,10 @@
             let dline = '';
             for (let i = 0; i < pts.length; i++) dline += (i ? 'L' : 'M') + px(pts[i][0]).toFixed(1) + ' ' + py(pts[i][1]).toFixed(1) + ' ';
             const darea = dline + 'L' + px(t1).toFixed(1) + ' ' + (H - PB) + ' L' + px(t0).toFixed(1) + ' ' + (H - PB) + ' Z';
-            const up = ps[ps.length - 1] >= ps[0];
+            const endP = live > 0 ? live : ps[ps.length - 1];
+            const up = endP >= ps[0];
             const col = up ? '#0f9d68' : '#e5484d';
-            const pct = ps[0] > 0 ? ((ps[ps.length - 1] - ps[0]) / ps[0]) * 100 : 0;
+            const pct = ps[0] > 0 ? ((endP - ps[0]) / ps[0]) * 100 : 0;
             const gid = 'cg_' + String(tok.id).replace(/[^a-zA-Z0-9]/g, '');
             const dstr = function (t) { const dd = new Date(t); return dd.getDate() + '/' + (dd.getMonth() + 1); };
             const yl = [[mx, mx], [mn + pspan / 2, (mn + pspan / 2)], [mn, mn]].map(function (pair) {
