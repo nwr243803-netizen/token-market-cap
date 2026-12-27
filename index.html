@@ -3877,9 +3877,18 @@
           let arr = ((state.history || {})[tok.id] || []).filter(function (x) { return x.p > 0; });
           let sinceLaunch = false;
           if (arr.length < 2) {
-            // nothing recorded on this device yet: draw launch -> now, which is real data, instead of an empty box
+            // two points joined by a straight line would look like a price that climbed steadily the
+            // whole way. Print the two real numbers instead of drawing a line that never happened.
             const lp0 = parseFloat(tok.launchPrice), now0 = tokPriceNum(tok);
-            if (lp0 > 0 && now0 > 0) { arr = [{ p: lp0, t: Date.now() - 86400000 }, { p: now0, t: Date.now() }]; sinceLaunch = true; }
+            if (lp0 > 0 && now0 > 0) {
+              const pct0 = ((now0 - lp0) / lp0) * 100;
+              return '<div class="space-y-1">' +
+                '<div class="text-[11px] text-[#88828c] font-bold">' + X('سعر الإطلاق ← دلوقتي', 'Launch price → now') + '</div>' +
+                '<div class="flex items-center justify-between text-[11px]" dir="ltr">' +
+                '<span class="font-extrabold text-[#1c1b1f]">' + fmtChartPrice(lp0) + ' → ' + fmtChartPrice(now0) + '</span>' +
+                '<span class="font-extrabold" style="color:' + (pct0 >= 0 ? '#0f9d68' : '#e5484d') + '">' + (pct0 >= 0 ? '+' : '') + pct0.toFixed(1) + '%</span>' +
+                '</div></div>';
+            }
           }
           if (arr.length < 2) {
             return '<div class="text-[11px] text-[#88828c] leading-relaxed">' + X('خط السعر هيبدأ يبان بعد ما التطبيق ياخد لقطتين — بياخد لقطة كل 20 دقيقة تقريباً وانت بتستخدمه.', 'The price line appears once the app has two snapshots — it records one about every 20 minutes while you use it.') + '</div>';
@@ -3941,19 +3950,6 @@
             });
             url = (j._links && j._links.next && j._links.next.href) || '';
             if (!recs.length) break;
-          }
-          // light volume-weighted smoothing (window of 3) so a nearly empty hour cannot draw a
-          // needle across the whole chart; the trend and every real move stay where they are
-          if (out.length >= 5) {
-            const sm = out.map(function (q, i) {
-              let sw = 0, sp = 0;
-              for (let k = Math.max(0, i - 1); k <= Math.min(out.length - 1, i + 1); k++) {
-                const w = out[k][2] > 0 ? out[k][2] : 0.000001;
-                sw += w; sp += out[k][1] * w;
-              }
-              return [q[0], sw > 0 ? sp / sw : q[1]];
-            });
-            return sm;
           }
           return out.map(function (q) { return [q[0], q[1]]; });
         }
@@ -4046,7 +4042,8 @@
               '<text x="2" y="' + (H - 5) + '" font-size="9" fill="#b3aebb" font-family="Mulish,sans-serif" direction="ltr">' + dstr(t0) + '</text>' +
               '<text x="' + (W - PR) + '" y="' + (H - 5) + '" font-size="9" fill="#b3aebb" text-anchor="end" font-family="Mulish,sans-serif">' + dstr(t1) + '</text>' +
               yl +
-              '</svg>';
+              '</svg>' +
+              '<div class="text-[10px] text-[#b3aebb] mt-1 leading-relaxed">' + X('السيولة القليلة ممكن تعمل قفزات في الرسم.', 'Low liquidity can cause jumps in the chart.') + '</div>';
           }
           return '<div class="bg-[#f8f7f9] border border-[#e9e6ec] rounded-2xl p-3">' + head + body + '</div>';
         }
