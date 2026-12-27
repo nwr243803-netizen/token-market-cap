@@ -3861,7 +3861,9 @@
           const now = ts || Date.now();
           const last = arr[arr.length - 1];
           if (last && now <= last.t) return; // this reading was already recorded (e.g. reloaded from cache)
-          if (last && now - last.t < HIST_GAP) { last.p = price; } // keep the original time so new points can still be added
+          // record a point on every live refresh (at most one a minute) instead of one every 20 minutes,
+          // so the chart builds inside a single session rather than after an hour of use
+          if (last && now - last.t < 60 * 1000) { last.p = price; }
           else arr.push({ t: now, p: price });
           if (arr.length > HIST_MAX) arr.splice(0, arr.length - HIST_MAX);
           saveHist();
@@ -3872,7 +3874,13 @@
           return m ? parseFloat(m[1]) : 0;
         }
         function renderSparkline(tok) {
-          const arr = ((state.history || {})[tok.id] || []).filter(function (x) { return x.p > 0; });
+          let arr = ((state.history || {})[tok.id] || []).filter(function (x) { return x.p > 0; });
+          let sinceLaunch = false;
+          if (arr.length < 2) {
+            // nothing recorded on this device yet: draw launch -> now, which is real data, instead of an empty box
+            const lp0 = parseFloat(tok.launchPrice), now0 = tokPriceNum(tok);
+            if (lp0 > 0 && now0 > 0) { arr = [{ p: lp0, t: Date.now() - 86400000 }, { p: now0, t: Date.now() }]; sinceLaunch = true; }
+          }
           if (arr.length < 2) {
             return '<div class="text-[11px] text-[#88828c] leading-relaxed">' + X('خط السعر هيبدأ يبان بعد ما التطبيق ياخد لقطتين — بياخد لقطة كل 20 دقيقة تقريباً وانت بتستخدمه.', 'The price line appears once the app has two snapshots — it records one about every 20 minutes while you use it.') + '</div>';
           }
@@ -3891,12 +3899,156 @@
           const days = Math.max(1, Math.round((arr[arr.length - 1].t - arr[0].t) / 86400000));
           return '<div class="space-y-1">' +
             '<div class="flex items-center justify-between text-[11px]">' +
-            '<span class="text-[#88828c] font-bold">' + XF('آخر {n} يوم', 'Last {n}d', { n: days }) + '</span>' +
+            '<span class="text-[#88828c] font-bold">' + (sinceLaunch ? X('من الإطلاق لحد الآن', 'Since launch') : XF('آخر {n} يوم', 'Last {n}d', { n: days })) + '</span>' +
             '<span class="font-extrabold" dir="ltr" style="color:' + col + '">' + (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%</span>' +
             '</div>' +
             '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" style="width:100%;height:' + h + 'px;display:block">' +
             '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
             '</svg></div>';
+        }
+
+        /* ---- live price chart: real on-chain candles from Pi Horizon ---- */
+        const CHART_RANGES = [
+          { k: '7d', days: 7, res: 3600000, ar: '٧ أيام', en: '7D' },
+          { k: '30d', days: 30, res: 3600000, ar: '٣٠ يوم', en: '30D' },
+          { k: 'all', days: 0, res: 86400000, ar: 'الكل', en: 'All' }
+        ];
+        function chartState() { if (!state.chart) state.chart = {}; return state.chart; }
+        function chartCfg(k) {
+          for (let i = 0; i < CHART_RANGES.length; i++) if (CHART_RANGES[i].k === k) return CHART_RANGES[i];
+          return CHART_RANGES[2];
+        }
+        function assetType(code) { return String(code || '').length <= 4 ? 'credit_alphanum4' : 'credit_alphanum12'; }
+        async function fetchCandles(pair, startMs, endMs, res) {
+          const q = 'base_asset_type=' + assetType(pair[0]) + '&base_asset_code=' + encodeURIComponent(pair[0]) +
+            '&base_asset_issuer=' + pair[1] + '&counter_asset_type=native';
+          let url = LIVE_API + '/trade_aggregations?' + q + '&start_time=' + startMs + '&end_time=' + endMs +
+            '&resolution=' + res + '&limit=200';
+          const out = [];
+          for (let page = 0; page < 6 && url; page++) {
+            const r = await fetch(url);
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const j = await r.json();
+            const recs = (j._embedded && j._embedded.records) || [];
+            recs.forEach(function (c) {
+              // volume-weighted price for the candle: the last trade of an hour is often a single
+              // outlier at a wild price, which is what drew those spikes. VWAP is what the pool
+              // actually traded at.
+              const bv = parseFloat(c.base_volume), cv = parseFloat(c.counter_volume);
+              const pr = (bv > 0 && cv > 0) ? (cv / bv) : parseFloat(c.avg || c.close);
+              const tt = parseInt(c.timestamp, 10);
+              if (pr > 0 && tt > 0) out.push([tt, pr, bv > 0 ? bv : 0]);
+            });
+            url = (j._links && j._links.next && j._links.next.href) || '';
+            if (!recs.length) break;
+          }
+          // light volume-weighted smoothing (window of 3) so a nearly empty hour cannot draw a
+          // needle across the whole chart; the trend and every real move stay where they are
+          if (out.length >= 5) {
+            const sm = out.map(function (q, i) {
+              let sw = 0, sp = 0;
+              for (let k = Math.max(0, i - 1); k <= Math.min(out.length - 1, i + 1); k++) {
+                const w = out[k][2] > 0 ? out[k][2] : 0.000001;
+                sw += w; sp += out[k][1] * w;
+              }
+              return [q[0], sw > 0 ? sp / sw : q[1]];
+            });
+            return sm;
+          }
+          return out.map(function (q) { return [q[0], q[1]]; });
+        }
+        function ensureChart(id) {
+          const cs = chartState();
+          const cur = cs[id];
+          if (cur && (cur.busy || (cur.ts && Date.now() - cur.ts < 4 * 60 * 1000))) return;
+          loadChart(id);
+        }
+        async function loadChart(id) {
+          const cs = chartState();
+          const pair = LIVE_MAP[id];
+          if (!pair) return;
+          const cfg = chartCfg((cs[id] || {}).range || 'all');
+          cs[id] = Object.assign({}, cs[id] || {}, { busy: true, range: cfg.k });
+          try { render(); } catch (_) {}
+          const now = Date.now();
+          const start = cfg.days ? now - cfg.days * 86400000 : now - 400 * 86400000;
+          try {
+            let pts = await fetchCandles(pair, start, now, cfg.res);
+            if (pts.length < 2 && cfg.days) pts = await fetchCandles(pair, now - 400 * 86400000, now, 86400000);
+            cs[id] = { busy: false, err: pts.length < 2 ? 'empty' : '', pts: pts, range: cfg.k, ts: Date.now() };
+          } catch (e) {
+            cs[id] = { busy: false, err: (e && e.message) || 'error', pts: (cs[id] || {}).pts || [], range: cfg.k, ts: Date.now() };
+          }
+          try { render(); } catch (_) {}
+        }
+        function setChartRange(id, k) {
+          const cs = chartState();
+          cs[id] = Object.assign({}, cs[id] || {}, { range: k, ts: 0, busy: false });
+          loadChart(id);
+        }
+        function fmtChartPrice(v) {
+          if (!(v > 0)) return '0';
+          if (v >= 10000) return v.toFixed(0);
+          if (v >= 100) return v.toFixed(2);
+          if (v >= 1) return v.toFixed(3);
+          return v.toFixed(5);
+        }
+        function renderBigChart(tok) {
+          const cs = chartState();
+          const st = cs[tok.id] || {};
+          const cfg = chartCfg(st.range || 'all');
+          const chips = CHART_RANGES.map(function (r) {
+            const on = r.k === cfg.k;
+            return '<button type="button" data-chart-id="' + tok.id + '" data-chart-range="' + r.k + '" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold" style="' +
+              (on ? 'background:#713d92;color:#fff;border:1px solid #713d92' : 'background:#fff;color:#713d92;border:1px solid #e3d6f0') + '">' + X(r.ar, r.en) + '</button>';
+          }).join(' ');
+          const head = '<div class="flex items-center justify-between gap-2 mb-1.5"><div class="text-[11px] text-[#88828c] font-bold">' +
+            X('الرسم البياني · تريدات حقيقية', 'Price chart · real trades') + '</div><div class="flex gap-1">' + chips + '</div></div>';
+          let pts = (st.pts || []).slice();
+          const live = tokPriceNum(tok);
+          if (live > 0 && pts.length && live !== pts[pts.length - 1][1]) pts.push([Date.now(), live]);
+          let body;
+          if (st.busy && pts.length < 2) {
+            body = '<div class="text-[11px] text-[#88828c] text-center" style="padding:34px 0">' + X('بيحمّل الرسم…', 'Loading chart…') + '</div>';
+          } else if (pts.length < 2) {
+            body = CHART_IMG[tok.id]
+              ? '<img src="' + CHART_IMG[tok.id] + '" alt="" class="w-full rounded-lg"><div class="text-[10px] text-[#88828c] mt-1">' + X('لقطة محفوظة — بيانات التريدات مش متاحة دلوقتي.', 'Saved snapshot — live trade data is unavailable right now.') + '</div>'
+              : '<div class="text-[11px] text-[#88828c] text-center leading-relaxed" style="padding:22px 0">' +
+                (st.err ? X('مش قادر أجيب بيانات الرسم دلوقتي. دوس على الفترة فوق للمحاولة تاني.', 'Could not load chart data. Tap a range above to retry.') : X('مفيش تريدات كفاية لسه.', 'Not enough trades yet.')) + '</div>';
+          } else {
+            const W = 320, H = 150, PL = 44, PR = 6, PT = 10, PB = 18;
+            const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+            const tspan = (t1 - t0) || 1;
+            const ps = pts.map(function (q) { return q[1]; });
+            let mn = Math.min.apply(null, ps), mx = Math.max.apply(null, ps);
+            if (mx === mn) { mx = mn * 1.02 + 0.0001; mn = mn * 0.98; }
+            const pspan = (mx - mn) || 1;
+            const px = function (t) { return PL + ((t - t0) / tspan) * (W - PL - PR); };
+            const py = function (q) { return PT + (1 - (q - mn) / pspan) * (H - PT - PB); };
+            let dline = '';
+            for (let i = 0; i < pts.length; i++) dline += (i ? 'L' : 'M') + px(pts[i][0]).toFixed(1) + ' ' + py(pts[i][1]).toFixed(1) + ' ';
+            const darea = dline + 'L' + px(t1).toFixed(1) + ' ' + (H - PB) + ' L' + px(t0).toFixed(1) + ' ' + (H - PB) + ' Z';
+            const up = ps[ps.length - 1] >= ps[0];
+            const col = up ? '#0f9d68' : '#e5484d';
+            const pct = ps[0] > 0 ? ((ps[ps.length - 1] - ps[0]) / ps[0]) * 100 : 0;
+            const gid = 'cg_' + String(tok.id).replace(/[^a-zA-Z0-9]/g, '');
+            const dstr = function (t) { const dd = new Date(t); return dd.getDate() + '/' + (dd.getMonth() + 1); };
+            const yl = [[mx, mx], [mn + pspan / 2, (mn + pspan / 2)], [mn, mn]].map(function (pair) {
+              return '<text x="2" y="' + (py(pair[1]) + 3).toFixed(1) + '" font-size="9" fill="#88828c" font-family="Mulish,sans-serif" direction="ltr" text-anchor="start">' + fmtChartPrice(pair[0]) + '</text>';
+            }).join('');
+            body = '<div class="flex items-center justify-between text-[10px] mb-0.5"><span class="text-[#88828c] font-bold">' +
+              X('من ' + dstr(t0) + ' لحد ' + dstr(t1), dstr(t0) + ' → ' + dstr(t1)) + '</span><span class="font-extrabold" dir="ltr" style="color:' + col + '">' +
+              (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%</span></div>' +
+              '<svg viewBox="0 0 ' + W + ' ' + H + '" direction="ltr" style="width:100%;height:auto;display:block;direction:ltr">' +
+              '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + col + '" stop-opacity="0.22"/><stop offset="100%" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>' +
+              '<path d="' + darea + '" fill="url(#' + gid + ')" stroke="none"/>' +
+              '<path d="' + dline + '" fill="none" stroke="' + col + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>' +
+              '<text x="2" y="' + (H - 5) + '" font-size="9" fill="#b3aebb" font-family="Mulish,sans-serif" direction="ltr">' + dstr(t0) + '</text>' +
+              '<text x="' + (W - PR) + '" y="' + (H - 5) + '" font-size="9" fill="#b3aebb" text-anchor="end" font-family="Mulish,sans-serif">' + dstr(t1) + '</text>' +
+              yl +
+              '</svg>';
+          }
+          return '<div class="bg-[#f8f7f9] border border-[#e9e6ec] rounded-2xl p-3">' + head + body + '</div>';
         }
         function calcBuy(tok, pi) {
           const P = tokPriceNum(tok);
@@ -4307,7 +4459,7 @@
                   ${tok.lpTok ? `<div class="flex justify-between gap-2"><span class="text-[#88828c]">${XF('إجمالي LP · {s}', 'LP · Total {s}', {s: tok.symbol})}</span><strong>${tok.lpTok}</strong></div>` : ''}
                   ${tok.lpPi ? `<div class="flex justify-between gap-2"><span class="text-[#88828c]">${X('إجمالي LP · Test-Pi', 'LP · Total Test-Pi')}</span><strong>${tok.lpPi}</strong></div>` : ''}
                 </div>` : ''}
-                ${CHART_IMG[tok.id] ? `<div class="bg-[#f8f7f9] border border-[#e9e6ec] rounded-2xl p-3"><div class="text-[11px] text-[#88828c] mb-1.5 font-bold">${X('الرسم البياني (لقطة من تطبيق Pi · الكل)', 'Price chart (screenshot from Pi · All)')}</div><img src="${CHART_IMG[tok.id]}" alt="" class="w-full rounded-lg"></div>` : ''}
+                ${renderBigChart(tok)}
 
                 <p class="text-xs text-[#1c1b1f] bg-[#f8f3fc] border border-[#e8dcf4] rounded-xl p-3 leading-relaxed">${tokSummary(tok)}</p>
 
@@ -4317,6 +4469,12 @@
                     <strong style="color:${tierColor(ratingOf(tok))}">${scoreTierTxt(ratingOf(tok))}</strong>
                   </div>
                   ${ratingBar(ratingOf(tok))}${renderRatingRows(tok, true)}${renderRatingCalc(ratingOf(tok))}
+                  ${(() => {
+                    const rr = ratingOf(tok);
+                    const subj = 'Data correction: ' + String(tok.symbol || '') + ' (' + String(tok.domain || '') + ')';
+                    const body = 'Project: ' + String(tok.symbol || '') + '\nDomain: ' + String(tok.domain || '') + '\nCurrent score: ' + (rr.score === null ? 'not rated' : rr.score + '/100') + '\n\nWhat is wrong, and what should it say?\n\nSource (link or screenshot):\n';
+                    return '<a href="mailto:nwr243803@gmail.com?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body) + '" class="inline-block text-[11px] font-extrabold mt-1" style="color:#713d92;text-decoration:underline">' + X('صاحب المشروع؟ اعترض على البيانات أو صحّحها ›', 'Own this project? Dispute or correct this data ›') + '</a>';
+                  })()}
                 </div>
 
                 <div class="pi-line" style="margin:2px 0"></div>
@@ -4950,6 +5108,12 @@
             });
           }
 
+          document.querySelectorAll('[data-chart-range]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              setChartRange(b.getAttribute('data-chart-id'), b.getAttribute('data-chart-range'));
+            });
+          });
+          if (state.selectedTokenId) ensureChart(state.selectedTokenId);
           document.querySelectorAll('.unlock-follow').forEach(function (btn) {
             btn.addEventListener('click', function (e) {
               e.preventDefault();
