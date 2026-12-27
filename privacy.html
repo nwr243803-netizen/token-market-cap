@@ -41,7 +41,7 @@
       <li>نستخدم <strong>تسجيل الدخول عبر Pi فقط</strong>، ونطلب صلاحية <strong>اسم المستخدم</strong> فقط.</li>
       <li>نستلم <strong>اسم المستخدم</strong> و<strong>معرّف المستخدم (UID)</strong> في Pi.</li>
       <li><strong>لا نطلب ولا نستلم:</strong> الاسم الحقيقي، البريد الإلكتروني، رقم الهاتف، عنوان المحفظة، حالة التوثيق (KYC)، الموقع الجغرافي، أو أي صلاحية دفع.</li>
-      <li>رمز الدخول (access token) يُستخدم للتحقق من هويتك لدى Pi، <strong>ولا نخزّنه</strong>.</li>
+      <li>رمز الدخول (access token) يُستخدم للتحقق من هويتك لدى Pi، وللتحقق من تعليقاتك على خادمنا. نحفظه <strong>على جهازك فقط</strong> في تخزين المتصفح لمدة أقصاها 14 يوماً، حتى لا يُطلب منك تسجيل الدخول في كل مرة، ولا يُرسل إلى أي جهة غير دالة التعليقات. يُحذف عند تسجيل الخروج أو عند مسح بيانات المتصفح.</li>
     </ul>
 
     <h2>3) ما نخزّنه على خادمنا (ميزة المجتمع)</h2>
@@ -52,7 +52,7 @@
     </ul>
 
     <h2>4) ما يبقى على جهازك فقط</h2>
-    <p>المشاريع المفضلة، والمشاريع التي تتابع موعد فك قفلها، وإعدادات التنبيه، واللغة والمظهر، وآخر بيانات للسوق محفوظة للعرض السريع، ولقطة من آخر زيارة لعرض "ما تغيّر". تُحذف بمسح بيانات المتصفح أو التطبيق.</p>
+    <p>المشاريع المفضلة، والمشاريع التي تتابع موعد فك قفلها، وإعدادات التنبيه، واللغة والمظهر، وآخر بيانات للسوق محفوظة للعرض السريع، ولقطة من آخر زيارة لعرض "ما تغيّر"، ورمز الدخول (لمدة أقصاها 14 يوماً)، ونسخة من اسم المستخدم ومعرّفه لعرض تعليقاتك، وكاش لتعليقات المجتمع لتحميل أسرع. تُحذف بمسح بيانات المتصفح أو التطبيق، أو بتسجيل الخروج.</p>
 
     <h2>5) بيانات السوق</h2>
     <p>تُقرأ الأسعار والسيولة مباشرة من جهازك من الواجهة العامة لشبكة Pi التجريبية. لا نرسل لها أي بيانات عنك، لكنها قد ترى عنوان الاتصال (IP) كأي اتصال عادي.</p>
@@ -110,7 +110,7 @@
       <li>We use <strong>Pi Authentication only</strong> and request only the <strong>username</strong> scope.</li>
       <li>We receive your Pi <strong>username</strong> and <strong>user ID (UID)</strong>.</li>
       <li><strong>We do not request or receive:</strong> your real name, email, phone number, wallet address, KYC status, location, or any payment permission.</li>
-      <li>The access token is used once to verify your identity with Pi and is <strong>not stored</strong>.</li>
+      <li>The access token is used to verify your identity with Pi and to authenticate your comments on our server. It is kept <strong>on your device only</strong>, in browser storage, for up to 14 days so you are not asked to sign in every time, and it is sent to nothing except the comments function. It is removed when you sign out or clear your browser data.</li>
     </ul>
 
     <h2>3) What we store on our server (Community feature)</h2>
@@ -121,7 +121,7 @@
     </ul>
 
     <h2>4) What stays on your device only</h2>
-    <p>Favorites, projects whose unlock dates you follow, alert settings, language and theme, the last market data (cached for quick display), and a snapshot of your last visit (to show "what changed"). Clear your browser or app data to remove it.</p>
+    <p>Favorites, projects whose unlock dates you follow, alert settings, language and theme, the last market data (cached for quick display), a snapshot of your last visit (to show "what changed"), the access token (up to 14 days), a copy of your username and user ID so your own comments can be shown, and a cache of community comments for faster loading. Signing out or clearing your browser or app data removes them.</p>
 
     <h2>5) Market data</h2>
     <p>Prices and liquidity are read directly from your device from the public Pi Testnet API. We send nothing about you to it, but it may see your connection address (IP) like any normal request.</p>
