@@ -1535,7 +1535,7 @@
           return Promise.race([req, timeout]);
         }
         const SEC_TTL = 6 * 3600 * 1000;
-        const SEC_VER = 3; // bump when the security fields change, so old caches are refreshed once
+        const SEC_VER = 4; // bump when the security fields change, so old caches are refreshed once
         // Issuer-account lock + largest-holder share. Each part fails on its own (stays null = "not verified").
         async function liveGetRetry(u) {
           let lastErr = null;
@@ -1717,6 +1717,13 @@
           const d = { ts: ts, holders: (r.accounts && r.accounts.authorized) || 0, pools: r.num_liquidity_pools || 0, flags: r.flags || {}, native: 0, price: 0 };
           const t = livePick(totals, pair);
           if (t) { d.native = t.native; d.price = t.token > 0 ? t.native / t.token : 0; }
+          // the liquidity share of supply comes from the same asset record we already have, so the
+          // rating never has to wait for the slower security pass (that gap is what made the score
+          // read 87 on a load that reused the cache)
+          const lpAmt = parseFloat((r.liquidity_pools_amount != null ? r.liquidity_pools_amount : (r.balances ? 0 : 0)) || 0);
+          const bal = parseFloat((r.balances && r.balances.authorized) || 0);
+          const supply = bal + lpAmt + parseFloat(r.claimable_balances_amount || 0) + parseFloat(r.contracts_amount || 0);
+          if (Number.isFinite(supply) && supply > 0) d.liqShare = lpAmt / supply * 100;
           return d;
         }
         function liveSaveCache(got) {
@@ -1785,7 +1792,15 @@
           try {
             const c = JSON.parse(localStorage.getItem(LIVE_CACHE_KEY));
             if (!c || !c.data) return;
-            Object.keys(c.data).forEach(function (id) { const t = TOKENS.find(function (x) { return x.id === id; }); if (t) liveApply(t, c.data[id]); });
+            Object.keys(c.data).forEach(function (id) {
+              const t = TOKENS.find(function (x) { return x.id === id; });
+              if (!t) return;
+              const d = c.data[id];
+              liveApply(t, d);
+              // a cache written before the liquidity share was stored leaves the rating one check
+              // short, and the 5 minute freshness window would keep it that way: force this one
+              if (d && typeof d.liqShare !== 'number') t.liveTs = 0;
+            });
             state.live.ts = c.ts || 0;
             TOKENS.sort(function (a, b) { return b.liqNum - a.liqNum; });
           } catch (_) {}
@@ -1809,7 +1824,9 @@
               if (!tok) return;
               const d = liveDataForPair(LIVE_MAP[id], assets, totals, ts);
               if (!d) { state.live.fail++; state.live.failed.push(id); return; }
-              if (tok.secV === SEC_VER && tok.secTs && Date.now() - tok.secTs < SEC_TTL) {
+              // a cache written before the liquidity share was stored must not count as complete:
+              // without it the "liquidity is 20%+ of supply" check reads unknown and the score drops
+              if (tok.secV === SEC_VER && tok.secTs && Date.now() - tok.secTs < SEC_TTL && typeof tok.liqSharePct === 'number') {
                 d.locked = tok.issuerLocked; d.topPct = tok.topHolderPct; d.home = tok.homeDomain; d.secTs = tok.secTs; d.secV = SEC_VER;
                 // the liquidity share is part of the same security reading: without it the
                 // "liquidity is 20%+ of supply" criterion drops to unknown and the score silently
@@ -2201,7 +2218,7 @@
         function shareOf(tok) { const tot = totalLiquidity(); const v = Number(tok.liqNum); if (!isFinite(v) || !tot) return 0; return Math.round(v / tot * 1000) / 10; }
 
         // ---- Since your last visit ----
-        const LASTVISIT_KEY = 'tmc_lastvisit_v1';
+        const LASTVISIT_KEY = 'tmc_lastvisit_v2';
         function loadLastVisit() {
           try {
             const r = JSON.parse(localStorage.getItem(LASTVISIT_KEY) || 'null');
@@ -2211,7 +2228,10 @@
         }
         function saveLastVisit() {
           const prices = {};
-          TOKENS.forEach(function (t) { const p = parseAmt(t.price); if (p > 0) prices[t.id] = p; });
+          // only a price that came from the network may become a baseline: the prices written in the
+          // source are placeholders, and comparing them to live ones invented moves of 100%+
+          TOKENS.forEach(function (t) { if (t.liveTs && t.livePrice > 0) prices[t.id] = t.livePrice; });
+          if (!Object.keys(prices).length) return;
           try { localStorage.setItem(LASTVISIT_KEY, JSON.stringify({ t: Date.now(), tot: totalLiquidity(), prices: prices })); } catch (_) {}
         }
         function visitAgo(ms) {
@@ -2522,7 +2542,6 @@
         if (!state.launchAlert.seen) { state.launchAlert.seen = launchpadIds(); saveLaunchAlert(); }
 
         state.lastVisit = loadLastVisit();
-        saveLastVisit();
 
         const I18N = {
           ar: {
@@ -5360,6 +5379,8 @@
           try { assetsSync(); } catch (_) {}
           try {
             refreshLive().then(function () {
+              // the baseline for "since your last visit" is only worth saving once real prices are in
+              saveLastVisit();
               // first paint on a cold or flaky network: retry once by itself instead of asking the user to tap refresh
               if (state.live.ok === 0) setTimeout(function () { refreshLive(); }, 3000);
             }).catch(function () {});
