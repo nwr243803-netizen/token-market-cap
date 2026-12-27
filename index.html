@@ -1811,6 +1811,10 @@
               if (!d) { state.live.fail++; state.live.failed.push(id); return; }
               if (tok.secV === SEC_VER && tok.secTs && Date.now() - tok.secTs < SEC_TTL) {
                 d.locked = tok.issuerLocked; d.topPct = tok.topHolderPct; d.home = tok.homeDomain; d.secTs = tok.secTs; d.secV = SEC_VER;
+                // the liquidity share is part of the same security reading: without it the
+                // "liquidity is 20%+ of supply" criterion drops to unknown and the score silently
+                // loses points on a cached load
+                d.liqShare = tok.liqSharePct;
               } else { needSec.push(id); }
               liveApply(tok, d); got[id] = d; state.live.ok++;
             });
