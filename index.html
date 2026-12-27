@@ -1047,7 +1047,8 @@
           const useMove = withChange.length >= 4;
           const up = useMove ? withChange.filter(function (x) { return x.changePct > 0; }).sort(function (a, b) { return b.changePct - a.changePct; }).slice(0, 3) : [];
           const down = useMove ? withChange.filter(function (x) { return x.changePct < 0; }).sort(function (a, b) { return a.changePct - b.changePct; }).slice(0, 3) : [];
-          const byScore = TOKENS.slice().sort(function (a, b) { return scoreNum(ratingOf(b)) - scoreNum(ratingOf(a)); });
+          const rated = TOKENS.filter(function (x) { return ratingOf(x).score !== null; });
+          const byScore = rated.slice().sort(function (a, b) { return scoreNum(ratingOf(b)) - scoreNum(ratingOf(a)); });
           const best = byScore.slice(0, 3);
           const worst = byScore.slice().reverse().slice(0, 3);
           const stat = function (v, l) { return '<div class="rounded-2xl p-2.5 text-center" style="background:rgba(255,255,255,.13)"><div class="font-black text-base">' + v + '</div><div class="text-[11px]" style="opacity:.8">' + l + '</div></div>'; };
@@ -1061,7 +1062,7 @@
             const r = ratingOf(tok);
             return '<button type="button" data-open-id="' + tok.id + '" class="open-detail-btn w-full flex items-center justify-between gap-2 rounded-xl px-2 py-1.5" style="background:rgba(255,255,255,.13);border:0;box-shadow:none;color:#fff">'
               + '<span class="font-black text-[11px] truncate" dir="ltr">' + escapeHtml(tok.symbol) + '</span>'
-              + '<span class="font-black text-[11px] shrink-0" dir="ltr">' + scoreTxt(r) + '</span>'
+              + '<span class="shrink-0 flex flex-col items-end leading-tight" dir="ltr"><span class="font-black text-[11px]">' + scoreTxt(r) + '</span><span class="text-[9px] font-bold" style="opacity:.75">' + r.known + '/' + CRITERIA.length + '</span></span>'
               + '</button>';
           };
           const favChip = function (tok) {
@@ -2507,7 +2508,7 @@
             piSignIn: 'دخول Pi',
             piConnected: 'Pi (محاكاة) ✓',
             testBadge: 'بيانات اختبارية',
-            testNote: 'جميع البيانات تجريبية (Test-Pi). الأسعار والسيولة وعدد الحاملين بيانات مباشرة من شبكة Pi Testnet، ومتوافقة مع رؤية Product-first وPiRC. الإطلاق الرسمي لـ Launchpad/DEX متوقع Q1 2027. راجع دليل الرائد للمصادر الرسمية.',
+            testNote: 'بيانات تجريبية (Test-Pi). الأسعار والسيولة والحاملين من شبكة Pi Testnet مباشرة.',
             tabProjects: 'المشاريع',
             tabWallet: 'المستكشف',
             tabScanner: 'فحص',
@@ -2581,7 +2582,7 @@
             piSignIn: 'Pi Sign In',
             piConnected: 'Pi (Simulated) ✓',
             testBadge: 'TESTNET / TEST DATA',
-            testNote: 'All data is experimental (Test-Pi). Prices, liquidity and holder counts are live data from the Pi Testnet network, aligned with the official Product-first vision and PiRC. Mainnet Launchpad/DEX expected Q1 2027. See the Pioneer Guide for official sources.',
+            testNote: 'Experimental Test-Pi data. Prices, liquidity and holders come live from the Pi Testnet.',
             tabProjects: 'Projects',
             tabWallet: 'Explorer',
             tabScanner: 'Scan',
