@@ -1047,13 +1047,25 @@
           const updTxt = _ts ? new Date(_ts).toLocaleTimeString(isAr ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : '—';
           const favs = (state.favorites || []).map(function (id) { return TOKENS.find(function (x) { return x.id === id; }); }).filter(Boolean).slice(0, 8);
           const withChange = TOKENS.filter(function (x) { return x.changePct !== null; });
-          const useMove = withChange.length >= 4;
+          // one fixed ranking: the card used to switch between "gainers" and "top rated"
+          // depending on how many prices had arrived, so it changed meaning between visits
+          const useMove = false;
           const up = useMove ? withChange.filter(function (x) { return x.changePct > 0; }).sort(function (a, b) { return b.changePct - a.changePct; }).slice(0, 3) : [];
           const down = useMove ? withChange.filter(function (x) { return x.changePct < 0; }).sort(function (a, b) { return a.changePct - b.changePct; }).slice(0, 3) : [];
           const rated = TOKENS.filter(function (x) { return ratingOf(x).score !== null; });
           const byScore = rated.slice().sort(function (a, b) { return scoreNum(ratingOf(b)) - scoreNum(ratingOf(a)); });
-          const best = byScore.slice(0, 3);
-          const worst = byScore.slice().reverse().slice(0, 3);
+          // Split at the median instead of taking "3 best / 3 worst": most projects
+          // sit on the same score, so slicing 3 off each end put a mid score (60)
+          // in both columns and made "top" and "lowest" contradict each other.
+          // Top = above the median, lowest = below it. Never the same score twice.
+          const scoreList = byScore.map(function (x) { return scoreNum(ratingOf(x)); });
+          let med = null;
+          if (scoreList.length) {
+            const mid = Math.floor(scoreList.length / 2);
+            med = scoreList.length % 2 ? scoreList[mid] : (scoreList[mid - 1] + scoreList[mid]) / 2;
+          }
+          const best = med === null ? [] : byScore.filter(function (x) { return scoreNum(ratingOf(x)) > med; }).slice(0, 3);
+          const worst = med === null ? [] : byScore.slice().reverse().filter(function (x) { return scoreNum(ratingOf(x)) < med; }).slice(0, 3);
           const stat = function (v, l) { return '<div class="rounded-2xl p-2.5 text-center" style="background:rgba(255,255,255,.13)"><div class="font-black text-base">' + v + '</div><div class="text-[11px]" style="opacity:.8">' + l + '</div></div>'; };
           const rowMove = function (tok, isUp) {
             return '<button type="button" data-open-id="' + tok.id + '" class="open-detail-btn w-full flex items-center justify-between gap-2 rounded-xl px-2 py-1.5" style="background:rgba(255,255,255,.13);border:0;box-shadow:none;color:#fff">'
@@ -1079,8 +1091,8 @@
           const colHead = function (txt) { return '<div class="text-[11px] font-extrabold mb-1.5" style="opacity:.85">' + txt + '</div>'; };
           const left = useMove ? up : best;
           const right = useMove ? down : worst;
-          const leftHead = useMove ? X('أكتر ٣ رابحين', 'Top 3 gainers') : X('أعلى ٣ تقييمًا', 'Top rated');
-          const rightHead = useMove ? X('أكتر ٣ خاسرين', 'Top 3 losers') : X('أدنى ٣ تقييمًا', 'Lowest rated');
+          const leftHead = useMove ? X('أكتر ٣ رابحين', 'Top 3 gainers') : X('أعلى تقييمًا', 'Top rated');
+          const rightHead = useMove ? X('أكتر ٣ خاسرين', 'Top 3 losers') : X('أدنى تقييمًا', 'Lowest rated');
           const rowFn = useMove ? rowMove : rowScore;
           const noneTxt = '<div class="text-[10px] font-bold py-1.5" style="opacity:.7">' + X('مفيش', 'None') + '</div>';
           const favBlock = favs.length
@@ -1098,7 +1110,7 @@
                 <div>${colHead(leftHead)}${left.length ? left.map(function (t2) { return rowFn(t2, true); }).join('<div style="height:4px"></div>') : noneTxt}</div>
                 <div>${colHead(rightHead)}${right.length ? right.map(function (t2) { return rowFn(t2, false); }).join('<div style="height:4px"></div>') : noneTxt}</div>
               </div>
-              ${useMove ? '' : '<div class="text-[10px] mt-2" style="opacity:.75">' + X('بيانات تغيّر السعر متاحة لمشروعين فقط حاليًا، فالمعروض هنا مبني على التقييم.', 'Price-change data exists for only two projects, so this ranks by rating.') + '</div>'}
+
               <div class="mt-3 text-[11px] font-extrabold rounded-xl px-2.5 py-1.5 inline-block" style="background:rgba(255,255,255,.20)">${X('⚠ أرقام شبكة تجريبية (Test-Pi) — لا قيمة مالية حقيقية', '⚠ Testnet figures (Test-Pi) — no real monetary value')}</div>
               <div class="text-[11px] mt-2 font-bold" style="opacity:.95">${liveStatusLine()}</div>
               <div class="grid grid-cols-3 gap-2 mt-3">
