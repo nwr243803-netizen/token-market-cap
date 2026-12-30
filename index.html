@@ -1575,6 +1575,22 @@
           if (v >= 1) return v.toFixed(2);
           return String(Number(v.toPrecision(3)));
         }
+        // Market cap, in Test-Pi. Null means "not known", and the UI prints a dash for it.
+        function mcapVal(tok) {
+          const c = tok.circ, p = Number(tok.livePrice);
+          if (typeof c !== 'number' || !(c > 0) || !(p > 0)) return null;
+          const v = c * p;
+          return Number.isFinite(v) && v > 0 ? v : null;
+        }
+        function mcapText(tok) {
+          const v = mcapVal(tok);
+          if (v === null) return '\u2014';
+          // same M/K/B style as the rest of the page, with a T tier for the largest caps
+          return (v >= 1e12 ? (v / 1e12).toFixed(2) + 'T' : liveFmtAmt(v)) + ' Test-Pi';
+        }
+        function circText(tok) {
+          return (typeof tok.circ === 'number' && tok.circ > 0) ? liveFmtAmt(tok.circ) : '\u2014';
+        }
         function liveGet(url) {
           const timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('TIMEOUT')); }, 15000); });
           const req = fetch(url, { headers: { 'Accept': 'application/json' } }).then(function (r) {
@@ -1584,7 +1600,7 @@
           return Promise.race([req, timeout]);
         }
         const SEC_TTL = 6 * 3600 * 1000;
-        const SEC_VER = 4; // bump when the security fields change, so old caches are refreshed once
+        const SEC_VER = 5; // bump when the security fields change, so old caches are refreshed once
         // Issuer-account lock + largest-holder share. Each part fails on its own (stays null = "not verified").
         async function liveGetRetry(u) {
           let lastErr = null;
@@ -1601,6 +1617,11 @@
             const sg = acc.signers || [];
             out.locked = sg.length > 0 && sg.every(function (x) { return Number(x.weight) === 0; });
             out.home = typeof acc.home_domain === 'string' ? acc.home_domain.trim().toLowerCase() : '';
+            // the issuer's own holding of the token it issued: circulating supply subtracts it.
+            // No such entry in the issuer's balances means it holds none, which is a real 0.
+            let own = 0;
+            (acc.balances || []).forEach(function (b) { if (b.asset_code === code && b.asset_issuer === issuer) own = parseFloat(b.balance) || 0; });
+            out.issuerBal = own;
           } catch (_) {}
           try {
             const balRaw = (r && r.balances && r.balances.authorized != null) ? r.balances.authorized
@@ -1787,6 +1808,10 @@
           const bal = parseFloat((r.balances && r.balances.authorized) || 0);
           const supply = bal + lpAmt + parseFloat(r.claimable_balances_amount || 0) + parseFloat(r.contracts_amount || 0);
           if (Number.isFinite(supply) && supply > 0) d.liqShare = lpAmt / supply * 100;
+          // circulating supply before the issuer's own holding is taken out: total issued minus
+          // what is locked in the pools. Both numbers are in this one record, so the market cap
+          // needs no request of its own; liveApply subtracts the issuer balance read above.
+          d.circBase = (Number.isFinite(supply) && supply > 0) ? supply - lpAmt : null;
           return d;
         }
         function liveSaveCache(got) {
@@ -1814,6 +1839,7 @@
               // a newer refresh may have replaced this reading meanwhile: then leave it alone
               if (tok.liveTs !== d.ts) continue;
               d.locked = sec.locked; d.topPct = sec.topPct; d.home = sec.home; d.liqShare = sec.liqShare; d.secV = SEC_VER;
+              d.issuerBal = typeof sec.issuerBal === 'number' ? sec.issuerBal : null;
               d.secTs = (sec.locked !== null || sec.topPct !== null || sec.home !== null) ? Date.now() : Date.now() - SEC_TTL + 30 * 60 * 1000;
               liveApply(tok, d);
               changed = true;
@@ -1849,6 +1875,12 @@
             tok.changePct = null;
             tok.change = '—';
           }
+          // Market cap = circulating supply x current pool price, both from this same reading.
+          // circulating = total issued - issuer's own holding - locked in the pools. When either
+          // input is missing the value stays null and the card shows a dash, never a guess.
+          if (typeof d.circBase === 'number') tok.circBase = d.circBase;
+          if (typeof d.issuerBal === 'number') tok.issuerBal = d.issuerBal;
+          tok.circ = (typeof tok.circBase === 'number' && typeof tok.issuerBal === 'number' && tok.circBase - tok.issuerBal > 0) ? tok.circBase - tok.issuerBal : null;
           if (d.price > 0) recordHistoryPoint(tok.id, d.price, d.ts);
         }
         function applyLiveCache() {
@@ -1911,6 +1943,7 @@
                 // "liquidity is 20%+ of supply" criterion drops to unknown and the score silently
                 // loses points on a cached load
                 d.liqShare = tok.liqSharePct;
+                if (typeof tok.issuerBal === 'number') d.issuerBal = tok.issuerBal;
               } else { needSec.push(id); }
               liveApply(tok, d); got[id] = d; state.live.ok++;
             });
@@ -3757,6 +3790,11 @@
                       </div>
                     </div>
 
+                    <div class="flex items-center justify-between gap-2 text-xs bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl px-2.5 py-2">
+                      <span class="text-[#88828c]">${X('ماركت كاب', 'Market cap')}</span>
+                      <span class="font-extrabold text-[#1c1b1f]" dir="ltr">${mcapText(tok)}</span>
+                    </div>
+
                     <div>
                       <div class="flex justify-between text-[11px] text-[#88828c]"><span>${X('حصته من إجمالي السيولة', 'Share of total liquidity')}</span><strong class="text-[#1c1b1f]">${shareOf(tok)}%</strong></div>
                       <div class="pi-bar"><div style="width:${Math.min(100, shareOf(tok))}%"></div></div>
@@ -4687,6 +4725,11 @@
                   <div class="bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl p-2.5">
                     <div class="text-[#88828c]">${tx.unlockLabel}</div>
                     <div class="font-black text-[#1c1b1f] mt-0.5">${tok.nextUnlockDate} (${tok.unlockAmount})</div>
+                  </div>
+                  <div class="col-span-2 bg-[#f4f3f5] border border-[#e9e6ec] rounded-xl p-2.5">
+                    <div class="text-[#88828c]">${X('ماركت كاب', 'Market cap')}</div>
+                    <div class="font-black text-[#1c1b1f] mt-0.5" dir="ltr">${mcapText(tok)}</div>
+                    ${(typeof tok.circ === 'number' && tok.circ > 0 && tok.livePrice > 0) ? '<div class="text-[10px] text-[#88828c] mt-0.5">' + X('العرض المتداول', 'Circulating') + ' ' + circText(tok) + ' × ' + tok.price + '</div>' : ''}
                   </div>
                 </div>
 
