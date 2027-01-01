@@ -802,9 +802,9 @@
         // filled in VERIF below (true = applied, false = not applied, missing = not verified).
         // =====================================================================
         const OFFICIAL_DOMAINS = ['testnet-tokens.pinet.com', 'pinet.app'];
-        const KNOWN_ASSETS = ['btc', 'usdt', 'eth', 'bnb', 'tsla'];
+        const KNOWN_ASSETS = ['btc', 'usdt', 'eth', 'bnb', 'tsla', 'doge', 'xrp', 'ada', 'sol', 'trx', 'link', 'ltc', 'shib', 'pepe', 'dot', 'avax', 'matic', 'ton', 'xlm', 'uni', 'atom', 'near', 'apt', 'arb', 'op', 'inj', 'sui', 'sei', 'tia', 'usdc', 'zec', 'hype', 'leo', 'usds', 'xmr', 'wbt', 'usde', 'dai', 'rlusd', 'xaut', 'pyusd', 'usd1', 'hbar', 'pol', 'okb', 'qnt', 'ena', 'tao', 'cro', 'usdf', 'ousd', 'paxg', 'usdd', 'aave', 'pump', 'sky', 'htx', 'jst', 'icp', 'pi'];
         function isImpersonator(tok) {
-          return KNOWN_ASSETS.indexOf(tok.id) !== -1 && OFFICIAL_DOMAINS.indexOf(tok.domain) === -1;
+          return KNOWN_ASSETS.indexOf(String(tok.symbol || '').trim().toLowerCase()) !== -1 && OFFICIAL_DOMAINS.indexOf(tok.domain) === -1;
         }
         function impersonatorBanner(tok) {
           if (!isImpersonator(tok)) return '';
@@ -840,7 +840,7 @@
         const CRITERIA = [
           { key: 'domain', w: 0, ar: 'نطاق مشترك من منظومة Pi (للمعلومة فقط)', en: 'Shared Pi ecosystem domain (info only)', auto: function (t) { return OFFICIAL_DOMAINS.indexOf(t.domain) !== -1; } },
           { key: 'owndomain', w: 2, ar: 'نطاق خاص بالمشروع (مش النطاق المشترك)', en: 'Project uses its own domain (not the shared one)', auto: function (t) { const d = String(t.homeDomain || t.domain || '').toLowerCase(); if (!d) return null; if (OFFICIAL_DOMAINS.indexOf(d) !== -1) return null; return true; } },
-          { key: 'name', w: 5, ar: 'الاسم لا يطابق أصلاً معروفاً على نطاق غير رسمي', en: 'Name does not match a known asset on an unofficial domain', auto: function (t) { return !(KNOWN_ASSETS.indexOf(t.id) !== -1 && OFFICIAL_DOMAINS.indexOf(t.domain) === -1); } },
+          { key: 'name', w: 5, ar: 'الاسم لا يطابق أصلاً معروفاً على نطاق غير رسمي', en: 'Name does not match a known asset on an unofficial domain', auto: function (t) { return !isImpersonator(t); } },
           { key: 'liqdata', w: 1, ar: 'بيانات السيولة متاحة', en: 'Liquidity data available', auto: function (t) { return t.liqNum > 0; } },
           { key: 'depth', w: 2, ar: 'عمق سيولة 1M Test-Pi أو أكثر', en: 'Liquidity depth of 1M Test-Pi or more', auto: function (t) { return t.liqNum > 0 ? t.liqNum >= 1e6 : null; } },
           { key: 'launch', w: 1, ar: 'مرّ على Launchpad (التزامات مسجلة)', en: 'Went through Launchpad (commitments recorded)', auto: function (t) { return /Pioneers/.test(String(t.pioneers)); } },
