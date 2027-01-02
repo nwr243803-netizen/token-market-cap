@@ -5619,6 +5619,626 @@
         KNOWN_PAIRS = liveMapPairs();
         applyLiveCache();
         try { TOKENS.forEach(function (t) { if (!t.liveTs) t.price = '\u2014'; }); } catch (_) {}
+        // =====================================================================
+        // TMC ADMIN PANEL — BLOCK START
+        // ---------------------------------------------------------------------
+        // Hidden admin panel for the app owner only (Pi username: NK5000).
+        // Everything below is additive: it wraps render() instead of editing it,
+        // it never touches the rating engine, the copy, the theme or any screen.
+        // Storage: localStorage key tmc_admin_overrides_v1 (this device) +
+        // optional overrides.json next to index.html (everyone).
+        // Priority: localStorage overrides > overrides.json > live data.
+        // =====================================================================
+        var TMC_ADMIN = (function () {
+          var KEY = 'tmc_admin_overrides_v1';
+          var FIELDS = ['name', 'domain', 'price', 'liquidity'];
+          var ADMIN_USER = 'nk5000';
+          var MAXLEN = 400;
+
+          var S = {
+            local: { version: 1, updatedAt: 0, projects: {} },
+            remote: { version: 1, updatedAt: 0, projects: {} },
+            orig: {},
+            order: [],
+            hiddenRefs: {},
+            hiddenIndex: {},
+            expanded: {},
+            tab: 'projects',
+            q: '',
+            open: false,
+            el: null,
+            comm: { loading: false, err: '', posts: null, ts: 0 },
+            taps: []
+          };
+
+          // ---------- small helpers ----------
+          function clean(v) {
+            return String(v == null ? '' : v).replace(/[<>]/g, '').slice(0, MAXLEN);
+          }
+          function ar() { return state.lang === 'ar'; }
+          function L(a, e) { return ar() ? a : e; }
+
+          function isAuthed() {
+            try {
+              return !!(state.piUser && String(state.piUser.username || '').toLowerCase() === ADMIN_USER);
+            } catch (e) { return false; }
+          }
+
+          function normalize(raw) {
+            var out = { version: 1, updatedAt: Number(raw && raw.updatedAt) || 0, projects: {} };
+            var p = (raw && raw.projects) || {};
+            Object.keys(p).forEach(function (id) {
+              var src = p[id];
+              if (!src || typeof src !== 'object') return;
+              var dst = {};
+              if (src.hidden === true) dst.hidden = true;
+              if (src.hidden === false) dst.hidden = false;
+              FIELDS.concat(['note']).forEach(function (k) {
+                if (typeof src[k] === 'string') dst[k] = clean(src[k]);
+              });
+              if (Object.keys(dst).length) out.projects[String(id)] = dst;
+            });
+            return out;
+          }
+
+          function readLocal() {
+            try {
+              var j = JSON.parse(localStorage.getItem(KEY) || 'null');
+              S.local = normalize(j);
+            } catch (e) { S.local = { version: 1, updatedAt: 0, projects: {} }; }
+          }
+          function writeLocal() {
+            S.local.updatedAt = Date.now();
+            try { localStorage.setItem(KEY, JSON.stringify(S.local)); } catch (e) {}
+          }
+
+          function getOverride(id) {
+            var r = S.remote.projects[id];
+            var l = S.local.projects[id];
+            if (!r && !l) return null;
+            var o = {};
+            if (r) Object.keys(r).forEach(function (k) { o[k] = r[k]; });
+            if (l) Object.keys(l).forEach(function (k) { o[k] = l[k]; });
+            return o;
+          }
+          function hasFieldOverride(id) {
+            var o = getOverride(id);
+            if (!o) return false;
+            for (var i = 0; i < FIELDS.length; i++) if (o[FIELDS[i]] !== undefined) return true;
+            return false;
+          }
+          function patchLocal(id, patch) {
+            var cur = S.local.projects[id] || {};
+            Object.keys(patch).forEach(function (k) {
+              if (patch[k] === null || patch[k] === undefined) delete cur[k];
+              else cur[k] = patch[k];
+            });
+            if (Object.keys(cur).length) S.local.projects[id] = cur;
+            else delete S.local.projects[id];
+            writeLocal();
+          }
+
+          // ---------- applying overrides to the live data ----------
+          function origOf(tok) {
+            var o = S.orig[tok.id];
+            if (!o) {
+              o = S.orig[tok.id] = {
+                name: tok.name, domain: tok.domain, price: tok.price, liquidity: tok.liquidity
+              };
+            }
+            return o;
+          }
+
+          function applyFields() {
+            var i, f, k, tok, o, ov;
+            for (i = 0; i < TOKENS.length; i++) {
+              tok = TOKENS[i];
+              if (!tok || !tok.id) continue;
+              o = origOf(tok);
+              ov = getOverride(tok.id);
+              for (f = 0; f < FIELDS.length; f++) {
+                k = FIELDS[f];
+                if (ov && ov[k] !== undefined) tok[k] = ov[k];
+                else o[k] = tok[k];
+              }
+            }
+            Object.keys(S.hiddenRefs).forEach(function (id) {
+              var h = S.hiddenRefs[id];
+              if (!h) return;
+              var ov2 = getOverride(id);
+              for (var f2 = 0; f2 < FIELDS.length; f2++) {
+                var k2 = FIELDS[f2];
+                if (ov2 && ov2[k2] !== undefined) h[k2] = ov2[k2];
+              }
+            });
+          }
+
+          function enforceHidden() {
+            var i, tok, ov;
+            for (i = TOKENS.length - 1; i >= 0; i--) {
+              tok = TOKENS[i];
+              if (!tok || !tok.id) continue;
+              ov = getOverride(tok.id);
+              if (ov && ov.hidden === true) {
+                S.hiddenRefs[tok.id] = tok;
+                S.hiddenIndex[tok.id] = i;
+                TOKENS.splice(i, 1);
+              }
+            }
+            Object.keys(S.hiddenRefs).forEach(function (id) {
+              var ov2 = getOverride(id);
+              if (!(ov2 && ov2.hidden === true)) {
+                var ref = S.hiddenRefs[id];
+                delete S.hiddenRefs[id];
+                if (ref) {
+                  var at = typeof S.hiddenIndex[id] === 'number' ? Math.min(S.hiddenIndex[id], TOKENS.length) : TOKENS.length;
+                  TOKENS.splice(at, 0, ref);
+                }
+                delete S.hiddenIndex[id];
+              }
+            });
+          }
+
+          function rememberOrder() {
+            TOKENS.forEach(function (t) {
+              if (t && t.id && S.order.indexOf(t.id) === -1) S.order.push(t.id);
+            });
+            Object.keys(S.hiddenRefs).forEach(function (id) {
+              if (S.order.indexOf(id) === -1) S.order.push(id);
+            });
+          }
+
+          function apply() {
+            try { applyFields(); } catch (e) {}
+            try { enforceHidden(); } catch (e) {}
+            try { rememberOrder(); } catch (e) {}
+            if (S.open && !isAuthed()) closePanel();
+          }
+
+          function tokenById(id) {
+            if (S.hiddenRefs[id]) return S.hiddenRefs[id];
+            return TOKENS.find(function (x) { return x.id === id; }) || null;
+          }
+          function allTokens() {
+            var out = [];
+            S.order.forEach(function (id) {
+              var t = tokenById(id);
+              if (t) out.push(t);
+            });
+            return out;
+          }
+
+          // ---------- "there is a manual note" marker inside the app ----------
+          function chipFor(ov) {
+            var d = document.createElement('div');
+            d.setAttribute('data-tmc-admin-chip', '1');
+            d.style.cssText = 'display:block;max-width:100%;margin:0 0 8px;padding:3px 8px;border-radius:10px;' +
+              'background:#f4f3f5;border:1px solid #e9e6ec;color:#5a2f76;font-size:11px;font-weight:800;' +
+              'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+            var txt = ov && ov.note
+              ? '📝 ' + L('ملاحظة يدوية: ', 'Manual note: ') + String(ov.note)
+              : '✎ ' + L('بيانات معدّلة يدويًا', 'Manually edited');
+            d.textContent = txt;
+            d.title = txt;
+            return d;
+          }
+
+          function decorate() {
+            var root = document.getElementById('app');
+            if (!root) return;
+            var btns = root.querySelectorAll('[data-open-id]');
+            var done = {};
+            for (var i = 0; i < btns.length; i++) {
+              var id = btns[i].getAttribute('data-open-id');
+              if (!id || done[id]) continue;
+              var ov = getOverride(id);
+              if (!ov || (!ov.note && !hasFieldOverride(id))) continue;
+              var card = btns[i].closest ? btns[i].closest('.pi-card') : null;
+              if (!card || card.querySelector('[data-tmc-admin-chip]')) continue;
+              card.insertBefore(chipFor(ov), card.firstChild);
+              done[id] = 1;
+            }
+            var sheet = root.querySelector('.modal-sheet');
+            if (sheet && state.selectedTokenId) {
+              var ov2 = getOverride(state.selectedTokenId);
+              if (ov2 && (ov2.note || hasFieldOverride(state.selectedTokenId)) && !sheet.querySelector('[data-tmc-admin-chip]')) {
+                sheet.insertBefore(chipFor(ov2), sheet.firstChild);
+              }
+            }
+          }
+
+          // ---------- panel shell ----------
+          function ensureEl() {
+            if (S.el && S.el.parentNode) return S.el;
+            S.el = document.createElement('div');
+            S.el.id = 'tmcAdminRoot';
+            document.body.appendChild(S.el);
+            return S.el;
+          }
+
+          function openPanel() {
+            if (!isAuthed()) return;
+            S.open = true;
+            ensureEl();
+            try { document.body.style.overflow = 'hidden'; } catch (e) {}
+            paint();
+            if (S.tab === 'comments') loadComments();
+          }
+
+          function closePanel() {
+            S.open = false;
+            try { document.body.style.overflow = ''; } catch (e) {}
+            if (S.el) S.el.innerHTML = '';
+          }
+
+          function scrollBody() {
+            var b = document.querySelector('#tmcAdminRoot [data-tmc-body]');
+            return b ? b.scrollTop : 0;
+          }
+
+          function btnCss(primary) {
+            return 'cursor:pointer;border:0;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;font-family:inherit;' +
+              (primary ? 'background:#713d92;color:#fff;' : 'background:#f4ecf9;color:#5a2f76;');
+          }
+
+          function rowShell(inner) {
+            return '<div style="border:1px solid #e9e6ec;border-radius:12px;padding:8px;margin-bottom:6px;background:#fff">' + inner + '</div>';
+          }
+
+          function fieldRow(tok, key, label, isNote) {
+            var ov = getOverride(tok.id) || {};
+            var o = S.orig[tok.id] || {};
+            var has = ov[key] !== undefined;
+            var val = has ? ov[key] : (key === 'note' ? '' : (o[key] !== undefined ? o[key] : tok[key]));
+            var inputId = 'tmc-f-' + tok.id + '-' + key;
+            var input = isNote
+              ? '<textarea data-tmc-field="' + tok.id + '|' + key + '" rows="2" style="flex:1;min-width:0;font-size:12px;padding:6px 8px;border:1px solid #e0dae6;border-radius:8px;font-family:inherit;resize:vertical">' + escapeHtml(val || '') + '</textarea>'
+              : '<input data-tmc-field="' + tok.id + '|' + key + '" value="' + escapeAttr(val || '') + '" style="flex:1;min-width:0;font-size:12px;padding:6px 8px;border:1px solid ' + (has ? '#713d92' : '#e0dae6') + ';border-radius:8px;font-family:inherit" />';
+            var revert = has
+              ? '<button type="button" data-tmc-revert="' + tok.id + '|' + key + '" title="' + escapeAttr(L('رجوع للقيمة الأصلية', 'Revert to original')) + '" style="' + btnCss(false) + '">↩ ' + L('رجوع', 'Back') + '</button>'
+              : '';
+            return '<div style="display:flex;align-items:flex-start;gap:6px;margin-top:6px">' +
+              '<span style="width:56px;flex:none;font-size:11px;font-weight:800;color:#88828c;padding-top:7px">' + escapeHtml(label) + '</span>' +
+              input + revert + '</div>';
+          }
+
+          function projectRow(tok) {
+            var ov = getOverride(tok.id) || {};
+            var hiddenNow = ov.hidden === true;
+            var edited = hasFieldOverride(tok.id) || !!ov.note;
+            var open = !!S.expanded[tok.id];
+            var name = (ov.name !== undefined ? ov.name : (S.orig[tok.id] && S.orig[tok.id].name) || tok.name) || tok.id;
+            var dom = (ov.domain !== undefined ? ov.domain : (S.orig[tok.id] && S.orig[tok.id].domain) || tok.domain) || '';
+            var head = '<div style="display:flex;align-items:center;gap:6px">' +
+              '<div style="flex:1;min-width:0">' +
+                '<div style="font-size:12px;font-weight:800;color:' + (hiddenNow ? '#a49caa' : '#1c1b1f') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
+                  escapeHtml(name) + ' <span style="color:#713d92">' + escapeHtml(tok.symbol || tok.id) + '</span>' +
+                  (edited ? ' <span style="font-size:10px;color:#5a2f76">✎</span>' : '') +
+                  (hiddenNow ? ' <span style="font-size:10px;color:#a49caa">' + L('(مخفي)', '(hidden)') + '</span>' : '') +
+                '</div>' +
+                '<div dir="ltr" style="font-size:10px;color:#88828c;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escapeHtml(tok.id + ' · ' + dom) + '</div>' +
+              '</div>' +
+              '<button type="button" data-tmc-hide="' + tok.id + '" style="' + btnCss(hiddenNow) + '">' + (hiddenNow ? L('إظهار', 'Show') : L('إخفاء', 'Hide')) + '</button>' +
+              '<button type="button" data-tmc-expand="' + tok.id + '" style="' + btnCss(false) + '">' + (open ? L('إغلاق', 'Close') : L('تعديل', 'Edit')) + '</button>' +
+            '</div>';
+            if (!open) return rowShell(head);
+            var body = '<div style="margin-top:4px;padding-top:4px;border-top:1px dashed #eee9f2">' +
+              fieldRow(tok, 'name', L('الاسم', 'Name'), false) +
+              fieldRow(tok, 'domain', L('الدومين', 'Domain'), false) +
+              fieldRow(tok, 'price', L('السعر', 'Price'), false) +
+              fieldRow(tok, 'liquidity', L('السيولة', 'Liquidity'), false) +
+              fieldRow(tok, 'note', L('ملاحظة', 'Note'), true) +
+              '<div style="margin-top:6px;font-size:10px;color:#a49caa">' + L('الحقل الفاضي = رجوع للقيمة الأصلية. الحفظ تلقائي.', 'Empty field = back to the original value. Saved automatically.') + '</div>' +
+            '</div>';
+            return rowShell(head + body);
+          }
+
+          function projectsHtml() {
+            var list = allTokens();
+            var q = String(S.q || '').trim().toLowerCase();
+            var rows = list.map(function (tok) {
+              var hay = (tok.id + ' ' + (tok.symbol || '') + ' ' + (tok.name || '') + ' ' + (tok.domain || '')).toLowerCase();
+              var hide = q && hay.indexOf(q) === -1;
+              return '<div data-tmc-row="1" data-hay="' + escapeAttr(hay) + '" style="' + (hide ? 'display:none;' : '') + '">' + projectRow(tok) + '</div>';
+            }).join('');
+            return '<div style="padding:8px 10px 4px">' +
+              '<input data-tmc-q type="text" placeholder="' + escapeAttr(L('بحث بالاسم أو الدومين…', 'Search name or domain…')) + '" value="' + escapeAttr(S.q) + '" style="width:100%;box-sizing:border-box;font-size:12px;padding:8px 10px;border:1px solid #e0dae6;border-radius:10px;font-family:inherit" />' +
+              '<div style="font-size:10px;color:#a49caa;margin:6px 2px">' + L('عدد المشاريع: ', 'Projects: ') + list.length + '</div>' +
+              '</div>' +
+              '<div style="padding:0 10px 14px">' + rows + '</div>';
+          }
+
+          // ---------- comments tab ----------
+          function loadComments() {
+            S.comm.loading = true;
+            S.comm.err = '';
+            paint();
+            if (!commApiOn()) {
+              S.comm.posts = (state.commPosts || []).map(function (p) {
+                return { id: p.id, tokenId: p.tokenId, user: p.user, text: p.text, ts: p.ts, mine: !!(state.piUser && p.user === state.piUser.username) };
+              });
+              S.comm.loading = false;
+              S.comm.ts = Date.now();
+              paint();
+              return;
+            }
+            commCall({ action: 'list', token_id: null }).then(function (j) {
+              S.comm.posts = (j && j.posts ? j.posts : []).map(function (p) {
+                return { id: p.id, tokenId: p.token_id, user: p.username, text: p.body, ts: new Date(p.created_at).getTime(), mine: !!p.mine };
+              });
+              S.comm.loading = false;
+              S.comm.ts = Date.now();
+              paint();
+            }).catch(function (e) {
+              S.comm.loading = false;
+              S.comm.err = commErrText(e);
+              paint();
+            });
+          }
+
+          function deleteComment(id) {
+            var post = (S.comm.posts || []).filter(function (x) { return x.id === id; })[0];
+            if (!post || !post.mine) return;
+            if (!window.confirm(L('متأكد إنك عايز تمسح التعليق ده؟', 'Delete this comment?'))) return;
+            if (!commApiOn()) {
+              var me = state.piUser ? state.piUser.username : null;
+              state.commPosts = (state.commPosts || []).filter(function (p) { return !(p.id === id && p.user === me); });
+              saveCommPosts();
+              loadComments();
+              render();
+              return;
+            }
+            commCall({ action: 'delete', post_id: id }).then(function () { loadComments(); }).catch(function (e) {
+              S.comm.err = commErrText(e);
+              paint();
+            });
+          }
+
+          function fmtDate(ts) {
+            try { return new Date(ts).toLocaleString(LOCALE[state.lang] || 'ar-EG'); } catch (e) { return ''; }
+          }
+
+          function commentsHtml() {
+            if (S.comm.loading) return '<div style="padding:16px;font-size:12px;color:#88828c">' + L('جارٍ تحميل التعليقات…', 'Loading comments…') + '</div>';
+            var head = '<div style="padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+              '<div style="font-size:11px;color:#88828c">' + L('مسح شغال على تعليقاتك انت بس.', 'Delete works on your own comments only.') + '</div>' +
+              '<button type="button" data-tmc-comment-refresh style="' + btnCss(false) + '">🔄 ' + L('تحديث', 'Refresh') + '</button>' +
+              '</div>';
+            if (S.comm.err) return head + '<div style="padding:0 10px 12px;font-size:12px;color:#d23a3a">' + escapeHtml(S.comm.err) + '</div>';
+            var posts = (S.comm.posts || []).slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+            if (!posts.length) return head + '<div style="padding:16px;font-size:12px;color:#88828c">' + L('مفيش تعليقات محمّلة. اضغط تحديث.', 'No comments loaded yet. Tap refresh.') + '</div>';
+            return head + '<div style="padding:0 10px 14px">' + posts.map(function (p) {
+              return '<div style="border:1px solid #e9e6ec;border-radius:12px;padding:8px;margin-bottom:6px">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
+                  '<div dir="ltr" style="font-size:12px;font-weight:800;color:#1c1b1f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">@' + escapeHtml(p.user || '') + '</div>' +
+                  '<div style="font-size:10px;color:#88828c;white-space:nowrap">' + escapeHtml(fmtDate(p.ts)) + '</div>' +
+                '</div>' +
+                '<div style="font-size:10px;color:#713d92;margin-top:2px">' + escapeHtml(commLabel(p.tokenId || 'general')) + '</div>' +
+                '<div style="font-size:12px;color:#1c1b1f;white-space:pre-wrap;margin:4px 0 6px">' + escapeHtml(p.text || '') + '</div>' +
+                (p.mine
+                  ? '<button type="button" data-tmc-comment-del="' + escapeAttr(p.id) + '" style="cursor:pointer;border:0;border-radius:10px;padding:5px 10px;font-size:11px;font-weight:800;font-family:inherit;background:#fde8e8;color:#b42323">🗑 ' + L('مسح', 'Delete') + '</button>'
+                  : '') +
+              '</div>';
+            }).join('') + '</div>';
+          }
+
+          // ---------- export ----------
+          function exportJson() {
+            var data = { version: 1, updatedAt: Date.now(), projects: S.local.projects };
+            try {
+              var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+              var url = URL.createObjectURL(blob);
+              var a = document.createElement('a');
+              a.href = url;
+              a.download = 'overrides.json';
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(function () {
+                try { URL.revokeObjectURL(url); } catch (e) {}
+                if (a.parentNode) a.parentNode.removeChild(a);
+              }, 1500);
+            } catch (e) {
+              notify(L('التصدير فشل على المتصفح ده.', 'Export failed in this browser.'));
+            }
+          }
+
+          // ---------- paint ----------
+          function paint() {
+            if (!S.open || !isAuthed()) {
+              if (S.el) S.el.innerHTML = '';
+              return;
+            }
+            var el = ensureEl();
+            var top = scrollBody();
+            var tabBtn = function (id, label) {
+              var on = S.tab === id;
+              return '<button type="button" data-tmc-tab="' + id + '" style="cursor:pointer;border:0;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:800;font-family:inherit;background:' +
+                (on ? '#713d92' : '#f4ecf9') + ';color:' + (on ? '#fff' : '#5a2f76') + '">' + label + '</button>';
+            };
+            el.innerHTML =
+              '<div style="position:fixed;inset:0;z-index:9999;background:rgba(20,14,28,.55);display:flex;align-items:flex-end;justify-content:center">' +
+                '<div dir="rtl" style="width:100%;max-width:640px;max-height:92vh;background:#fff;border-radius:18px 18px 0 0;display:flex;flex-direction:column;overflow:hidden;font-family:inherit;box-shadow:0 -8px 40px rgba(0,0,0,.25)">' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px;border-bottom:1px solid #f0e8f8">' +
+                    '<div>' +
+                      '<div style="font-size:14px;font-weight:900;color:#1c1b1f">' + L('لوحة التحكم', 'Admin panel') + '</div>' +
+                      '<div style="font-size:10px;color:#88828c">' + L('تعديلات محلية · ', 'Local overrides · ') + 'tmc_admin_overrides_v1</div>' +
+                    '</div>' +
+                    '<button type="button" data-tmc-close style="cursor:pointer;border:0;border-radius:10px;padding:6px 12px;font-size:12px;font-weight:800;font-family:inherit;background:#f4ecf9;color:#5a2f76">✕ ' + L('إغلاق', 'Close') + '</button>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;padding:8px 14px">' +
+                    tabBtn('projects', L('المشاريع', 'Projects')) +
+                    tabBtn('comments', L('التعليقات', 'Comments')) +
+                  '</div>' +
+                  '<div data-tmc-body style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch">' +
+                    (S.tab === 'comments' ? commentsHtml() : projectsHtml()) +
+                  '</div>' +
+                  '<div style="padding:8px 14px 12px;border-top:1px solid #f0e8f8;display:flex;align-items:center;gap:8px">' +
+                    '<button type="button" data-tmc-export style="cursor:pointer;border:0;border-radius:12px;padding:9px 14px;font-size:12px;font-weight:900;font-family:inherit;background:#713d92;color:#fff">⬇ ' + L('تصدير overrides.json', 'Export overrides.json') + '</button>' +
+                    '<span style="font-size:10px;color:#a49caa">' + L('الأولوية: تعديلاتك هنا › overrides.json › البيانات الحية', 'Priority: your edits here › overrides.json › live data') + '</span>' +
+                  '</div>' +
+                '</div>' +
+              '</div>';
+            bindPanel(el);
+            var body = el.querySelector('[data-tmc-body]');
+            if (body) body.scrollTop = top;
+          }
+
+          // ---------- panel interactions ----------
+          var renderTimer = null;
+          function scheduleRender() {
+            clearTimeout(renderTimer);
+            renderTimer = setTimeout(function () { try { render(); } catch (e) {} }, 180);
+          }
+
+          function toggleHidden(id) {
+            var ov = getOverride(id) || {};
+            var next = ov.hidden !== true;
+            var cur = S.local.projects[id] || {};
+            cur.hidden = next;
+            S.local.projects[id] = cur;
+            writeLocal();
+            apply();
+            render();
+            paint();
+          }
+
+          function setField(id, key, val) {
+            var v = clean(val).trim();
+            if (!v) { revertField(id, key, true); return; }
+            var cur = S.local.projects[id] || {};
+            cur[key] = v;
+            S.local.projects[id] = cur;
+            writeLocal();
+            apply();
+            scheduleRender();
+          }
+
+          function revertField(id, key, keepFocus) {
+            var tok = tokenById(id);
+            var o = S.orig[id];
+            if (tok && o && FIELDS.indexOf(key) !== -1 && o[key] !== undefined) tok[key] = o[key];
+            var patch = {};
+            patch[key] = null;
+            patchLocal(id, patch);
+            apply();
+            scheduleRender();
+            if (!keepFocus) paint();
+          }
+
+          function filterRows(q) {
+            S.q = q;
+            var needle = String(q || '').trim().toLowerCase();
+            var rows = document.querySelectorAll('#tmcAdminRoot [data-tmc-row]');
+            for (var i = 0; i < rows.length; i++) {
+              var hay = rows[i].getAttribute('data-hay') || '';
+              rows[i].style.display = (!needle || hay.indexOf(needle) !== -1) ? '' : 'none';
+            }
+          }
+
+          function onPanelClick(ev) {
+            var t = ev.target;
+            if (!t || !t.closest) return;
+            var hit = t.closest('[data-tmc-close],[data-tmc-tab],[data-tmc-hide],[data-tmc-expand],[data-tmc-revert],[data-tmc-export],[data-tmc-comment-del],[data-tmc-comment-refresh]');
+            if (!hit) return;
+            ev.preventDefault();
+            if (hit.hasAttribute('data-tmc-close')) { closePanel(); return; }
+            if (hit.hasAttribute('data-tmc-tab')) {
+              S.tab = hit.getAttribute('data-tmc-tab');
+              paint();
+              if (S.tab === 'comments') loadComments();
+              return;
+            }
+            if (hit.hasAttribute('data-tmc-export')) { exportJson(); return; }
+            if (hit.hasAttribute('data-tmc-comment-refresh')) { loadComments(); return; }
+            if (hit.hasAttribute('data-tmc-comment-del')) { deleteComment(hit.getAttribute('data-tmc-comment-del')); return; }
+            if (hit.hasAttribute('data-tmc-hide')) { toggleHidden(hit.getAttribute('data-tmc-hide')); return; }
+            if (hit.hasAttribute('data-tmc-expand')) {
+              var eid = hit.getAttribute('data-tmc-expand');
+              S.expanded[eid] = !S.expanded[eid];
+              paint();
+              return;
+            }
+            if (hit.hasAttribute('data-tmc-revert')) {
+              var parts = String(hit.getAttribute('data-tmc-revert')).split('|');
+              revertField(parts[0], parts[1], false);
+              return;
+            }
+          }
+
+          function bindPanel(el) {
+            if (el.getAttribute('data-tmc-bound') === '1') return;
+            el.setAttribute('data-tmc-bound', '1');
+            el.addEventListener('click', onPanelClick);
+            el.addEventListener('input', function (ev) {
+              var t = ev.target;
+              if (!t || !t.hasAttribute) return;
+              if (t.hasAttribute('data-tmc-q')) { filterRows(t.value); return; }
+              if (t.hasAttribute('data-tmc-field')) {
+                var p = String(t.getAttribute('data-tmc-field')).split('|');
+                setField(p[0], p[1], t.value);
+              }
+            });
+            el.addEventListener('change', function (ev) {
+              var t = ev.target;
+              if (!t || !t.hasAttribute || !t.hasAttribute('data-tmc-field')) return;
+              paint();
+            });
+          }
+
+          // ---------- opening: five taps on the header inside 3 seconds ----------
+          function onDocClick(ev) {
+            var t = ev.target;
+            if (!t || !t.closest) return;
+            if (!t.closest('header')) return;
+            var now = Date.now();
+            S.taps = S.taps.filter(function (x) { return now - x < 3000; });
+            S.taps.push(now);
+            if (S.taps.length >= 5) {
+              S.taps = [];
+              if (isAuthed()) openPanel();
+            }
+          }
+
+          // ---------- shared overrides.json (applies for everyone) ----------
+          function loadRemote() {
+            try {
+              fetch('overrides.json', { cache: 'no-store' }).then(function (r) {
+                if (!r || !r.ok) return null;
+                return r.text();
+              }).then(function (txt) {
+                if (!txt) return;
+                var j = JSON.parse(txt);
+                if (!j || typeof j !== 'object' || !j.projects || typeof j.projects !== 'object') return;
+                S.remote = normalize(j);
+                apply();
+                render();
+                if (S.open) paint();
+              }).catch(function () {});
+            } catch (e) {}
+          }
+
+          // ---------- boot ----------
+          function init() {
+            readLocal();
+            apply();
+            var prevRender = render;
+            render = function () {
+              try { apply(); } catch (e) {}
+              var out = prevRender.apply(this, arguments);
+              try { decorate(); } catch (e) {}
+              return out;
+            };
+            document.addEventListener('click', onDocClick, true);
+            loadRemote();
+          }
+
+          return { init: init, open: openPanel, close: closePanel, isAuthed: isAuthed, state: S };
+        })();
+
+        TMC_ADMIN.init();
+        // =====================================================================
+        // TMC ADMIN PANEL — BLOCK END
+        // =====================================================================
         render();
         // Sign-in goes first, alone. The Pi bridge needs a free main thread and free network:
         // every data refresh, discovery sweep and asset sync waits until auth settles (or 12s pass).
